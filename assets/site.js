@@ -1,6 +1,5 @@
 /**
- * OPUS Ecosystem — Progressive Enhancement UI Controls
- * Pure Vanilla JS (zero build step, static-deploy friendly)
+ * OPUS Ecosystem — Core Site Navigation & Progressive Enhancement UI
  */
 (function () {
   'use strict';
@@ -15,7 +14,7 @@
   /* 1. Sticky Header Scroll State */
   const syncHeaderState = () => {
     if (!header) return;
-    header.classList.toggle('is-scrolled', window.scrollY > 24);
+    header.classList.toggle('is-scrolled', window.scrollY > 16);
   };
   syncHeaderState();
   window.addEventListener('scroll', syncHeaderState, { passive: true });
@@ -62,7 +61,6 @@
     });
   }
 
-  /* Close overlays on Escape */
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
       closeLangMenu();
@@ -91,13 +89,37 @@
           }
         });
       },
-      { rootMargin: '-32% 0px -56% 0px', threshold: 0.05 }
+      { rootMargin: '-28% 0px -56% 0px', threshold: 0.05 }
     );
 
     observedSections.forEach(({ section }) => sectionObserver.observe(section));
   }
 
-  /* 5. Scroll Reveal Animations */
+  /* 5. Demo Quick Filter Pills */
+  const demoPills = Array.from(document.querySelectorAll('[data-demo-filter]'));
+  const demoDmbim = document.getElementById('demo-dmbim');
+  const demoSync = document.getElementById('demo-syncbuild');
+
+  if (demoPills.length > 0 && demoDmbim && demoSync) {
+    const applyDemoFilter = (filter) => {
+      demoPills.forEach((p) => p.classList.toggle('is-active', p.dataset.demoFilter === filter));
+      demoDmbim.hidden = filter === 'syncbuild';
+      demoSync.hidden = filter === 'dmbim';
+      window.dispatchEvent(new Event('resize'));
+    };
+
+    demoPills.forEach((pill) => {
+      pill.addEventListener('click', () => applyDemoFilter(pill.dataset.demoFilter));
+    });
+
+    document.querySelectorAll('[data-jump-demo]').forEach((trigger) => {
+      trigger.addEventListener('click', () => {
+        applyDemoFilter('all');
+      });
+    });
+  }
+
+  /* 6. Scroll Reveal */
   const revealNodes = document.querySelectorAll('.reveal');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -113,13 +135,13 @@
           }
         });
       },
-      { rootMargin: '0px 0px -8% 0px', threshold: 0.08 }
+      { rootMargin: '0px 0px -6% 0px', threshold: 0.05 }
     );
 
     revealNodes.forEach((node) => revealObserver.observe(node));
   }
 
-  /* 6. Copy Commercial Email with Localized Feedback */
+  /* 7. Copy Email with Feedback */
   if (copyBtn) {
     copyBtn.addEventListener('click', async () => {
       const email = copyBtn.dataset.email || 'comercial@opusecosystem.com.br';
