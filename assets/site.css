@@ -655,6 +655,7 @@ button, input {
   line-height: 1.09;
   letter-spacing: -0.032em;
   color: var(--ink);
+  text-wrap: balance;
 }
 
 .hero-subtitle {
@@ -678,22 +679,25 @@ button, input {
   border-top: 1px solid var(--border);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  gap: 18px;
+  align-items: start;
 }
 
 .hero-fact-label {
   font-family: var(--font-mono);
-  font-size: 0.69rem;
+  font-size: 0.67rem;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.07em;
+  letter-spacing: 0.055em;
   color: var(--purple);
+  line-height: 1.3;
 }
 
 .hero-fact-value {
-  margin-top: 3px;
-  font-size: 0.88rem;
+  margin-top: 4px;
+  font-size: 0.85rem;
   font-weight: 700;
+  line-height: 1.38;
   color: var(--ink);
 }
 
