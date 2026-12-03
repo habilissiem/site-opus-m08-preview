@@ -1058,6 +1058,13 @@ button, input {
   to { transform: rotate(360deg); }
 }
 
+.sb-controls-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
+  gap: 12px;
+  align-items: stretch;
+}
+
 .sb-timeline-bar {
   display: flex;
   align-items: center;
@@ -1066,6 +1073,61 @@ button, input {
   border-radius: var(--radius-md);
   background: var(--bg-alt);
   border: 1px solid var(--border);
+}
+
+.sb-solar-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, #fffdf7 0%, #fef9ee 100%);
+  border: 1px solid rgba(217, 119, 6, 0.24);
+}
+
+.sb-solar-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(217, 119, 6, 0.14);
+  color: #b45309;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.sb-solar-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.sb-solar-track {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sb-solar-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sb-solar-meta strong {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.sb-solar-meta span {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #b45309;
+  font-variant-numeric: tabular-nums;
 }
 
 .sb-play-btn {
@@ -1121,6 +1183,7 @@ button, input {
   font-size: 0.8rem;
   font-weight: 600;
   color: var(--purple);
+  font-variant-numeric: tabular-nums;
 }
 
 .sb-range {
@@ -1154,9 +1217,105 @@ button, input {
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.2);
 }
 
-.sb-attribution {
+.sb-range--solar {
+  background: linear-gradient(to right, #f59e0b 0%, #d97706 var(--sb-sun-fill, 32%), #f3e4c3 var(--sb-sun-fill, 32%), #f3e4c3 100%);
+}
+
+.sb-range--solar::-webkit-slider-thumb {
+  border-color: #d97706;
+}
+
+.sb-range--solar::-moz-range-thumb {
+  border-color: #d97706;
+}
+
+/* Frameless horizontal capabilities strip: Estudo Solar · Agente de IA · Conexão MCP */
+.sb-capabilities {
+  margin-top: 8px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.sb-cap-item {
+  padding: 18px 22px;
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  border-right: 1px solid var(--border);
+}
+
+.sb-cap-item:first-child {
+  padding-left: 4px;
+}
+
+.sb-cap-item:last-child {
+  border-right: none;
+  padding-right: 4px;
+}
+
+.sb-cap-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--purple-soft);
+  color: var(--purple);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.sb-cap-icon--solar {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.sb-cap-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.sb-cap-body {
+  min-width: 0;
+}
+
+.sb-cap-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sb-cap-body h3 {
   margin: 0;
-  font-size: 0.76rem;
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: var(--ink);
+  letter-spacing: -0.012em;
+}
+
+.sb-cap-tag {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--purple-soft);
+  color: var(--purple);
+}
+
+.sb-cap-tag--solar {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.sb-cap-body p {
+  margin: 5px 0 0;
+  font-size: 0.83rem;
+  line-height: 1.48;
   color: var(--muted);
 }
 
@@ -1595,6 +1754,14 @@ button, input {
   color: var(--muted);
 }
 
+.clashes-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
 .clashes-showcase {
   display: flex;
   flex-direction: column;
@@ -1691,7 +1858,7 @@ button, input {
 }
 
 /* ==========================================================================
-   7. ECOSYSTEM, BENTLEY-STYLE SEO FAQ & OPEN CONTACT / FOOTER
+   7. ECOSYSTEM, CONNECTED ARCHITECTURE FLOW, SEO FAQ & OPEN CONTACT / FOOTER
    ========================================================================== */
 .ecosystem-grid {
   display: grid;
@@ -1721,26 +1888,292 @@ button, input {
   object-fit: cover;
 }
 
-.pillars-row {
-  margin-top: 32px;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 24px;
-  padding-top: 24px;
+/* Connected OPUS Ecosystem 3-Tier Architecture Flow */
+.eco-flow {
+  margin-top: 44px;
+  padding-top: 38px;
   border-top: 1px solid var(--border);
 }
 
-.pillar-item h3 {
-  margin: 0 0 6px;
-  font-size: 1rem;
+.eco-flow-head {
+  text-align: center;
+  max-width: 700px;
+  margin: 0 auto 24px;
+}
+
+.eco-flow-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--purple);
+}
+
+.eco-flow-head h3 {
+  margin: 6px 0 6px;
+  font-size: clamp(1.3rem, 2.1vw, 1.75rem);
   font-weight: 800;
+  letter-spacing: -0.025em;
   color: var(--ink);
 }
 
-.pillar-item p {
+.eco-flow-head p {
   margin: 0;
-  font-size: 0.87rem;
+  font-size: 0.9rem;
   color: var(--muted);
+}
+
+.eco-flow-diagram {
+  max-width: 1120px;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.eco-flow-tier {
+  position: relative;
+  border-radius: var(--radius-lg);
+  padding: 22px 26px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.eco-flow-tier--top {
+  background: linear-gradient(135deg, #ffffff 0%, #f5f0ff 55%, #ede3ff 100%);
+  border: 1.5px solid rgba(108, 31, 214, 0.34);
+  box-shadow: 0 12px 30px rgba(108, 31, 214, 0.08);
+}
+
+.eco-flow-tier--base {
+  background: linear-gradient(135deg, #ffffff 0%, #f4f7fc 60%, #eef2ff 100%);
+  border: 1.5px solid var(--border-strong);
+  box-shadow: var(--shadow-soft);
+}
+
+.eco-flow-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--purple);
+  color: #ffffff;
+  box-shadow: 0 8px 18px rgba(108, 31, 214, 0.24);
+}
+
+.eco-flow-tier--base .eco-flow-icon {
+  background: var(--ink);
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.16);
+}
+
+.eco-flow-icon svg {
+  width: 21px;
+  height: 21px;
+}
+
+.eco-flow-tier h4 {
+  margin: 2px 0 0;
+  font-size: 1.12rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.eco-flow-tier-sub {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--ink-2);
+  max-width: 68ch;
+}
+
+.eco-flow-chips {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.eco-flow-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 11px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: #ffffff;
+  color: var(--purple-deep);
+  border: 1px solid rgba(108, 31, 214, 0.22);
+}
+
+.eco-flow-tier--base .eco-flow-chip {
+  color: var(--ink-2);
+  border-color: var(--border-strong);
+}
+
+/* Orthogonal Purple SVG Connectors (matching IMG_3243 branching & converging lines) */
+.eco-flow-connector {
+  width: 100%;
+  height: 46px;
+  display: block;
+}
+
+.eco-flow-connector--mobile {
+  display: none;
+  width: 24px;
+  height: 30px;
+  margin-inline: auto;
+}
+
+/* Middle 3-Column Connected Modules */
+.eco-flow-modules {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  position: relative;
+}
+
+.eco-flow-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 22px 20px 18px;
+  border-radius: var(--radius-lg);
+  background: #ffffff;
+  border: 1.5px solid var(--border);
+  box-shadow: var(--shadow-soft);
+  transition: transform 0.2s var(--ease), border-color 0.2s var(--ease), box-shadow 0.2s var(--ease);
+}
+
+.eco-flow-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--purple);
+  box-shadow: 0 14px 32px rgba(108, 31, 214, 0.12);
+}
+
+.eco-flow-step {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--purple);
+  background: var(--purple-soft);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+}
+
+.eco-flow-card-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  background: var(--purple-soft);
+  color: var(--purple);
+  display: grid;
+  place-items: center;
+  margin-top: 6px;
+}
+
+.eco-flow-card-icon img {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+}
+
+.eco-flow-card-icon svg {
+  width: 23px;
+  height: 23px;
+}
+
+.eco-flow-card-domain {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.eco-flow-card h4 {
+  margin: 0;
+  font-size: 1.14rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.eco-flow-card-action {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 11px;
+  border-radius: var(--radius-pill);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--purple);
+  background: var(--purple-soft);
+}
+
+.eco-flow-card p {
+  margin: 4px 0 6px;
+  font-size: 0.82rem;
+  line-height: 1.48;
+  color: var(--muted);
+}
+
+.eco-flow-card-cta {
+  margin-top: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--purple);
+}
+
+.eco-flow-card:hover .eco-flow-card-cta {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.eco-flow-card-cta svg {
+  width: 13px;
+  height: 13px;
+}
+
+.eco-flow-arrow {
+  position: absolute;
+  top: 50%;
+  right: -19px;
+  transform: translateY(-50%);
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 1px solid rgba(108, 31, 214, 0.3);
+  color: var(--purple);
+  display: grid;
+  place-items: center;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.eco-flow-arrow svg {
+  width: 12px;
+  height: 12px;
 }
 
 /* Bentley-inspired FAQ Accordion (SEO rich snippets) */
@@ -1998,17 +2431,20 @@ button, input {
     grid-template-columns: 1fr;
   }
 
-  .platforms-strip {
+  .platforms-strip,
+  .sb-capabilities {
     grid-template-columns: 1fr;
   }
 
-  .platform-col {
+  .platform-col,
+  .sb-cap-item {
     border-right: none;
     border-bottom: 1px solid var(--border);
-    padding: 22px 0;
+    padding: 20px 0;
   }
 
-  .platform-col:last-child {
+  .platform-col:last-child,
+  .sb-cap-item:last-child {
     border-bottom: none;
   }
 
@@ -2032,11 +2468,24 @@ button, input {
     display: inline-flex;
   }
 
+  .sb-controls-row,
   .dmbim-radar-grid,
-  .pillars-row,
+  .eco-flow-modules,
   .contact-channels,
   .footer-grid {
     grid-template-columns: 1fr;
+  }
+
+  .eco-flow-connector {
+    display: none;
+  }
+
+  .eco-flow-connector--mobile {
+    display: block;
+  }
+
+  .eco-flow-arrow {
+    display: none;
   }
 
   .hero-facts {
@@ -2044,7 +2493,28 @@ button, input {
     gap: 10px;
   }
 
+  .hero-media {
+    aspect-ratio: auto;
+    background: #ffffff;
+  }
+
+  .hero-media-video,
+  .hero-media-img {
+    aspect-ratio: 16 / 10;
+    height: auto;
+  }
+
+  .hero-media-scrim {
+    display: none;
+  }
+
   .hero-media-bar {
+    position: static;
+    border-radius: 0;
+    border: none;
+    border-top: 1px solid var(--border);
+    background: #ffffff;
+    backdrop-filter: none;
     flex-direction: column;
     align-items: flex-start;
   }

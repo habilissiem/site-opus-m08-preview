@@ -287,6 +287,8 @@ async function mountSyncBuildMirror() {
   const progressRange = document.getElementById('sb-progress');
   const stageNameEl = document.getElementById('sb-stage-name');
   const datePctEl = document.getElementById('sb-date-pct');
+  const solarRange = document.getElementById('sb-solar');
+  const solarReadoutEl = document.getElementById('sb-solar-readout');
 
   if (!mapEl || !playBtn || !progressRange) return;
 
@@ -578,6 +580,7 @@ async function mountSyncBuildMirror() {
       const q = map.getTerrain() ? map.queryTerrainElevation([P.lon, P.lat]) : 0;
       const terrainReady = q != null && Math.abs(q) > 1;
       if (padMesh) padMesh.visible = terrainReady;
+      if (shadowMesh) shadowMesh.visible = terrainReady;
       // Seat Clinic flush at natural street/terrain grade (ground.mean) without any raised cake slab
       const elev = terrainReady
         ? (ground ? ground.mean : q) + (P.alt || 0) - floorOff
@@ -602,7 +605,7 @@ async function mountSyncBuildMirror() {
     }
   };
 
-  /* ---------- 4D Schedule State & Playback ---------- */
+  /* ---------- 4D Schedule State & Real-Time Solar Study (Estudo Solar · Brasília, DF) ---------- */
 
   const totalDays = H.totalDays;
   let currentDay = H.refDay; // 20/03/2026 (44%) — iconic mid-construction state
@@ -614,6 +617,130 @@ async function mountSyncBuildMirror() {
   progressRange.min = '0';
   progressRange.max = String(totalDays);
   progressRange.value = String(currentDay);
+
+  let solarHour = solarRange ? Number(solarRange.value) || 10.0 : 10.0;
+  let shadowMesh = null;
+  const L_INV = L_MAT.clone().invert();
+  const baseHullPts = hullEnu(0);
+
+  function computeSunENU(hour) {
+    // Brasília, DF (-15.758°): realistic diurnal arc from East (morning) through North-zenith to West (afternoon)
+    const latRad = P.lat * D2R;
+    const decRad = 8 * D2R; // Clear architectural shadow angle year-round
+    const haRad = (hour - 12) * 15 * D2R;
+    const sinAlt = Math.sin(latRad) * Math.sin(decRad) + Math.cos(latRad) * Math.cos(decRad) * Math.cos(haRad);
+    const alt = Math.max(8 * D2R, Math.asin(Math.max(-1, Math.min(1, sinAlt))));
+    const cosAlt = Math.cos(alt);
+    // Azimuth clockwise from North: East = 90°, South = 180°, West = 270°
+    const sinAz = (-Math.cos(decRad) * Math.sin(haRad)) / Math.max(0.001, cosAlt);
+    const cosAz = (Math.sin(decRad) - Math.sin(latRad) * Math.sin(alt)) / Math.max(0.001, Math.cos(latRad) * cosAlt);
+    const az = (Math.atan2(sinAz, cosAz) + Math.PI * 2) % (Math.PI * 2);
+    return {
+      alt,
+      az,
+      e: Math.sin(az) * cosAlt,
+      n: Math.cos(az) * cosAlt,
+      u: Math.sin(alt)
+    };
+  }
+
+  function updateShadowMesh(sunVec) {
+    if (shadowMesh) {
+      enuG.remove(shadowMesh);
+      shadowMesh.geometry.dispose();
+      shadowMesh = null;
+    }
+    const progressRatio = Math.max(0, Math.min(1, currentDay / totalDays));
+    if (progressRatio < 0.04) return;
+
+    // Effective vertical height grows smoothly as structural storeys and roof are erected
+    const hEff = 2.5 + 11.5 * Math.min(1, progressRatio * 1.35);
+    const cot = Math.min(3.2, 1 / Math.max(0.18, Math.tan(sunVec.alt)));
+    const dx = -sunVec.e * cot * hEff;
+    const dy = -sunVec.n * cot * hEff;
+
+    // Combine footprint hull and sun-shifted roof silhouette via convex hull in ENU
+    const allPts = [
+      ...baseHullPts,
+      ...baseHullPts.map(([e, n]) => [e + dx, n + dy])
+    ];
+    allPts.sort((a, b) => (a[0] === b[0] ? a[1] - b[1] : a[0] - b[0]));
+    const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const lo = [];
+    for (const p of allPts) {
+      while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop();
+      lo.push(p);
+    }
+    const hi = [];
+    for (let i = allPts.length - 1; i >= 0; i--) {
+      const p = allPts[i];
+      while (hi.length >= 2 && cross(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop();
+      hi.push(p);
+    }
+    lo.pop();
+    hi.pop();
+    const poly = lo.concat(hi);
+    if (poly.length < 3) return;
+
+    const zSh = floorOff - 0.015;
+    const c = poly.reduce((acc, p) => [acc[0] + p[0] / poly.length, acc[1] + p[1] / poly.length], [0, 0]);
+    const verts = [];
+    for (let k = 0; k < poly.length; k++) {
+      const p = poly[k];
+      const q = poly[(k + 1) % poly.length];
+      verts.push(c[0], c[1], zSh, p[0], p[1], zSh, q[0], q[1], zSh);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0x0f172a,
+      transparent: true,
+      opacity: 0.34,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1
+    });
+    shadowMesh = new THREE.Mesh(g, mat);
+    enuG.add(shadowMesh);
+  }
+
+  function applySolar(hour) {
+    solarHour = Math.max(6.5, Math.min(17.5, hour));
+    const sunVec = computeSunENU(solarHour);
+
+    // Transform ENU sun direction into Clinic model space so 3D shading follows real East->West arc
+    const dirModel = new THREE.Vector3(sunVec.e, sunVec.n, sunVec.u).transformDirection(L_INV).normalize();
+    sun.position.copy(dirModel).multiplyScalar(120);
+
+    // Warm golden-hour color near sunrise/sunset, crisp daylight near midday
+    const dayFactor = Math.max(0, Math.min(1, (Math.sin(sunVec.alt) - 0.14) / 0.72));
+    const sunCol = new THREE.Color().setRGB(
+      1.0,
+      0.74 + 0.24 * dayFactor,
+      0.48 + 0.46 * dayFactor
+    );
+    sun.color.copy(sunCol);
+    sun.intensity = 1.25 + 0.85 * dayFactor;
+    hemi.intensity = 1.15 + 0.65 * dayFactor;
+
+    updateShadowMesh(sunVec);
+
+    if (solarRange) {
+      const pct = ((solarHour - 6.5) / 11) * 100;
+      solarRange.value = String(solarHour);
+      solarRange.style.setProperty('--sb-sun-fill', `${pct.toFixed(1)}%`);
+    }
+    if (solarReadoutEl) {
+      const hh = Math.floor(solarHour);
+      const mm = Math.round((solarHour - hh) * 60);
+      const deg = Math.round(sunVec.alt * R2D);
+      solarReadoutEl.textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} · ${deg}°`;
+    }
+
+    map.triggerRepaint();
+  }
 
   function apply4D(day) {
     const d = Math.max(0, Math.min(totalDays, day));
@@ -650,6 +777,7 @@ async function mountSyncBuildMirror() {
       }
     }
 
+    updateShadowMesh(computeSunENU(solarHour));
     map.triggerRepaint();
   }
 
@@ -702,6 +830,12 @@ async function mountSyncBuildMirror() {
     currentDay = Number(progressRange.value);
     apply4D(currentDay);
   });
+
+  if (solarRange) {
+    solarRange.addEventListener('input', () => {
+      applySolar(Number(solarRange.value));
+    });
+  }
 
   /* ---------- Configure Hybrid Satellite + 3D Terrain + Model Layer ---------- */
 
@@ -770,6 +904,7 @@ async function mountSyncBuildMirror() {
     });
 
     apply4D(currentDay);
+    applySolar(solarHour);
     syncPlayButton();
 
     if (loadingEl) {
