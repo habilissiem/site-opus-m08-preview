@@ -1,22 +1,18 @@
 /**
- * OPUS Ecosystem — Computational Geometry & PBR Procedural Asset Library
- * Senior CG / Parametric Modeling module for the SyncBuild 4D Digital Twin.
+ * OPUS Ecosystem — Anti-Aliased Procedural PBR Library, Diverse Urban Architecture (5 Typologies),
+ * Z-Fighting-Free Road & Traffic-Light Network, and Multi-Species Botanical Vegetation
  *
- * Techniques used:
- * - Custom BufferGeometry (displaced excavation terrain, Warren-truss lattice, tapered branches, triplanar UVs)
- * - ExtrudeGeometry with Shape holes, Bézier silhouettes & chamfers (real recessed building openings,
- *   sculpted aerodynamic vehicles, curved-corner beveled curbs, articulated excavator & crane cabin)
- * - CatmullRomCurve3 + TubeGeometry (curved underground MEP pipes, gooseneck streetlamps, tapered tree trunks/limbs, crane hook)
- * - LatheGeometry (drilled piles, inspection manholes, slewing rings, tires/rims, bollards, lamp bases)
- * - Procedural tangent-space Normal Maps, Roughness Maps, and Ambient Occlusion Maps
- * - InstancedMesh & THREE.LOD for optimal frame rate across desktop, tablet, and mobile
+ * NOTE ON PROTECTED CLINIC:
+ * `createLegacyClinicPbr` and `assignBoxProjectedUVs` are preserved verbatim from baseline
+ * commit `14fe77a` solely so CLINIC_PROTECTED retains 100% bit-identical materials & geometry.
+ * All new PBR/geometric upgrades apply exclusively to exterior urban/site/vegetation systems.
  */
 
 /* ============================================================================
-   1. PROCEDURAL PBR MAP GENERATOR (Albedo + Normal + Roughness + AO)
+   1A. LEGACY PRESERVED HELPERS (Used ONLY by CLINIC_PROTECTED — Do NOT alter)
    ============================================================================ */
 
-function buildHeightNoise(size, seedStart = 1337, scale = 1.0) {
+function buildLegacyHeightNoise(size, seedStart = 1337, scale = 1.0) {
   let seed = seedStart;
   const rnd = () => {
     seed = (seed * 16807) % 2147483647;
@@ -24,7 +20,6 @@ function buildHeightNoise(size, seedStart = 1337, scale = 1.0) {
   };
   const h = new Float32Array(size * size);
   for (let i = 0; i < h.length; i++) h[i] = rnd() * scale;
-  // Smooth 1-pass box blur for organic micro-surface continuity
   const out = new Float32Array(size * size);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
@@ -42,7 +37,7 @@ function buildHeightNoise(size, seedStart = 1337, scale = 1.0) {
   return out;
 }
 
-function heightToNormalCanvas(heights, size, strength = 2.4) {
+function heightToNormalCanvas(heights, size, strength = 1.2) {
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
@@ -66,50 +61,23 @@ function heightToNormalCanvas(heights, size, strength = 2.4) {
   return c;
 }
 
-export function createPbrSurfaceSet(THREE, {
-  baseHex,
-  variance = 12,
-  roughBase = 0.84,
-  roughVar = 0.08,
-  normalStrength = 2.0,
+export function createLegacyClinicPbr(THREE, {
+  baseHex = 0xffffff,
+  variance = 8,
+  roughBase = 0.72,
+  roughVar = 0.12,
+  normalStrength = 1.35,
   size = 128,
-  repeat = 16,
-  gridCells = 0,
-  seed = 101
-}) {
-  const heights = buildHeightNoise(size, seed, 1.0);
-  // Optional architectural stone/paver expansion joints carved directly into heightfield
-  if (gridCells > 0) {
-    const step = size / gridCells;
-    for (let y = 0; y < size; y++) {
-      const gy = Math.min(y % step, step - (y % step));
-      for (let x = 0; x < size; x++) {
-        const gx = Math.min(x % step, step - (x % step));
-        const edgeDist = Math.min(gx, gy);
-        if (edgeDist < 2.2) {
-          heights[y * size + x] *= 0.25 + (edgeDist / 2.2) * 0.65;
-        }
-      }
-    }
-  }
-
+  repeat = 1,
+  seed = 303
+} = {}) {
+  const heights = buildLegacyHeightNoise(size, seed, 1.0);
   const col = new THREE.Color(baseHex);
-  const r0 = Math.round(col.r * 255);
-  const g0 = Math.round(col.g * 255);
-  const b0 = Math.round(col.b * 255);
-
-  const albC = document.createElement('canvas');
-  albC.width = size;
-  albC.height = size;
-  const albG = albC.getContext('2d');
-  const albIm = albG.createImageData(size, size);
-
-  const roughC = document.createElement('canvas');
-  roughC.width = size;
-  roughC.height = size;
-  const roughG = roughC.getContext('2d');
-  const roughIm = roughG.createImageData(size, size);
-
+  const r0 = Math.round(col.r * 255), g0 = Math.round(col.g * 255), b0 = Math.round(col.b * 255);
+  const albC = document.createElement('canvas'); albC.width = albC.height = size;
+  const albG = albC.getContext('2d'); const albIm = albG.createImageData(size, size);
+  const roughC = document.createElement('canvas'); roughC.width = roughC.height = size;
+  const roughG = roughC.getContext('2d'); const roughIm = roughG.createImageData(size, size);
   for (let i = 0; i < heights.length; i++) {
     const hv = heights[i];
     const delta = Math.round((hv - 0.5) * variance * 2);
@@ -118,17 +86,13 @@ export function createPbrSurfaceSet(THREE, {
     albIm.data[k + 1] = Math.max(0, Math.min(255, g0 + delta));
     albIm.data[k + 2] = Math.max(0, Math.min(255, b0 + delta));
     albIm.data[k + 3] = 255;
-
     const rv = Math.max(0, Math.min(255, Math.round((roughBase + (0.5 - hv) * roughVar * 2) * 255)));
-    roughIm.data[k] = rv;
-    roughIm.data[k + 1] = rv;
-    roughIm.data[k + 2] = rv;
+    roughIm.data[k] = roughIm.data[k + 1] = roughIm.data[k + 2] = rv;
     roughIm.data[k + 3] = 255;
   }
   albG.putImageData(albIm, 0, 0);
   roughG.putImageData(roughIm, 0, 0);
   const normC = heightToNormalCanvas(heights, size, normalStrength);
-
   const makeTex = (canvas, isColor) => {
     const t = new THREE.CanvasTexture(canvas);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -136,18 +100,9 @@ export function createPbrSurfaceSet(THREE, {
     if (isColor) t.colorSpace = THREE.SRGBColorSpace;
     return t;
   };
-
-  return {
-    map: makeTex(albC, true),
-    normalMap: makeTex(normC, false),
-    roughnessMap: makeTex(roughC, false)
-  };
+  return { map: makeTex(albC, true), normalMap: makeTex(normC, false), roughnessMap: makeTex(roughC, false) };
 }
 
-/**
- * Generates planar/box-projected UV coordinates for raw IFC BufferGeometries so
- * subtle PBR normal & roughness detail enhances real BIM surfaces without stretching.
- */
 export function assignBoxProjectedUVs(THREE, geometry, scale = 0.28) {
   const pos = geometry.getAttribute('position');
   const norm = geometry.getAttribute('normal');
@@ -170,32 +125,146 @@ export function assignBoxProjectedUVs(THREE, geometry, scale = 0.28) {
   geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
 }
 
+/* ============================================================================
+   1B. ANTI-GRAIN SMOOTH MULTI-OCTAVE PBR GENERATOR (fBM + Anisotropic Mipmaps)
+   ============================================================================ */
+
+function tileableValueNoise(gridN, seed) {
+  let s = seed;
+  const rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+  const g = new Float32Array(gridN * gridN);
+  for (let i = 0; i < g.length; i++) g[i] = rnd();
+  return (u, v) => {
+    const fx = u * gridN, fy = v * gridN;
+    const x0 = Math.floor(fx) % gridN, y0 = Math.floor(fy) % gridN;
+    const x1 = (x0 + 1) % gridN, y1 = (y0 + 1) % gridN;
+    const tx = fx - Math.floor(fx), ty = fy - Math.floor(fy);
+    const sx = tx * tx * (3 - 2 * tx);
+    const sy = ty * ty * (3 - 2 * ty);
+    const a = g[y0 * gridN + x0], b = g[y0 * gridN + x1];
+    const c = g[y1 * gridN + x0], d = g[y1 * gridN + x1];
+    return (a * (1 - sx) + b * sx) * (1 - sy) + (c * (1 - sx) + d * sx) * sy;
+  };
+}
+
 /**
- * Merges an array of positioned BufferGeometries (position + normal) into one indexed BufferGeometry
- * to eliminate draw-call bloat on intricate lattice trusses and composite structures.
+ * Generates clean, tileable, anti-aliased multi-octave PBR maps (Albedo + Normal + Roughness)
+ * free of high-frequency pixel white-noise grain & grazing-angle specular shimmering.
  */
+export function createSmoothPbrSurfaceSet(THREE, {
+  baseHex,
+  variance = 9,
+  roughBase = 0.85,
+  roughVar = 0.06,
+  normalStrength = 0.72,
+  size = 256,
+  repeat = 10,
+  gridCells = 0,
+  anisotropy = 8,
+  seed = 101
+}) {
+  const n1 = tileableValueNoise(8, seed);
+  const n2 = tileableValueNoise(16, seed + 37);
+  const n3 = tileableValueNoise(32, seed + 91);
+
+  const heights = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      heights[y * size + x] = n1(u, v) * 0.56 + n2(u, v) * 0.30 + n3(u, v) * 0.14;
+    }
+  }
+
+  // Optional soft beveled paver/concrete architectural joint grooves (anti-aliased width)
+  if (gridCells > 0) {
+    const step = size / gridCells;
+    const grooveW = Math.max(2.5, size / 72);
+    for (let y = 0; y < size; y++) {
+      const gy = Math.min(y % step, step - (y % step));
+      for (let x = 0; x < size; x++) {
+        const gx = Math.min(x % step, step - (x % step));
+        const edgeDist = Math.min(gx, gy);
+        if (edgeDist < grooveW) {
+          const f = edgeDist / grooveW;
+          heights[y * size + x] *= 0.62 + 0.38 * (f * f * (3 - 2 * f));
+        }
+      }
+    }
+  }
+
+  const col = new THREE.Color(baseHex);
+  const r0 = Math.round(col.r * 255);
+  const g0 = Math.round(col.g * 255);
+  const b0 = Math.round(col.b * 255);
+
+  const albC = document.createElement('canvas');
+  albC.width = albC.height = size;
+  const albG = albC.getContext('2d');
+  const albIm = albG.createImageData(size, size);
+
+  const roughC = document.createElement('canvas');
+  roughC.width = roughC.height = size;
+  const roughG = roughC.getContext('2d');
+  const roughIm = roughG.createImageData(size, size);
+
+  for (let i = 0; i < heights.length; i++) {
+    const hv = heights[i];
+    const delta = Math.round((hv - 0.5) * variance * 2);
+    const k = i * 4;
+    albIm.data[k] = Math.max(0, Math.min(255, r0 + delta));
+    albIm.data[k + 1] = Math.max(0, Math.min(255, g0 + delta));
+    albIm.data[k + 2] = Math.max(0, Math.min(255, b0 + delta));
+    albIm.data[k + 3] = 255;
+
+    const rv = Math.max(0, Math.min(255, Math.round((roughBase + (0.5 - hv) * roughVar * 2) * 255)));
+    roughIm.data[k] = roughIm.data[k + 1] = roughIm.data[k + 2] = rv;
+    roughIm.data[k + 3] = 255;
+  }
+  albG.putImageData(albIm, 0, 0);
+  roughG.putImageData(roughIm, 0, 0);
+  const normC = heightToNormalCanvas(heights, size, normalStrength);
+
+  const makeTex = (canvas, isColor) => {
+    const t = new THREE.CanvasTexture(canvas);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(repeat, repeat);
+    t.generateMipmaps = true;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.magFilter = THREE.LinearFilter;
+    t.anisotropy = Math.max(1, anisotropy);
+    if (isColor) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+
+  return {
+    map: makeTex(albC, true),
+    normalMap: makeTex(normC, false),
+    roughnessMap: makeTex(roughC, false)
+  };
+}
+
 export function mergeBasicGeometries(THREE, geoList) {
   let totalVerts = 0;
   let totalIdx = 0;
+  const hasColor = geoList.length > 0 && geoList.every((g) => !!g.getAttribute('color'));
   for (const g of geoList) {
     totalVerts += g.getAttribute('position').count;
     totalIdx += g.index ? g.index.count : g.getAttribute('position').count;
   }
   const positions = new Float32Array(totalVerts * 3);
   const normals = new Float32Array(totalVerts * 3);
+  const colors = hasColor ? new Float32Array(totalVerts * 3) : null;
   const indices = totalVerts <= 65535 ? new Uint16Array(totalIdx) : new Uint32Array(totalIdx);
 
-  let vOff = 0;
-  let iOff = 0;
+  let vOff = 0, iOff = 0;
   for (const g of geoList) {
     const p = g.getAttribute('position');
     let n = g.getAttribute('normal');
-    if (!n) {
-      g.computeVertexNormals();
-      n = g.getAttribute('normal');
-    }
+    if (!n) { g.computeVertexNormals(); n = g.getAttribute('normal'); }
     positions.set(p.array, vOff * 3);
     normals.set(n.array, vOff * 3);
+    if (hasColor) colors.set(g.getAttribute('color').array, vOff * 3);
     if (g.index) {
       const src = g.index.array;
       for (let i = 0; i < src.length; i++) indices[iOff + i] = src[i] + vOff;
@@ -210,867 +279,36 @@ export function mergeBasicGeometries(THREE, geoList) {
   const out = new THREE.BufferGeometry();
   out.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   out.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  if (hasColor) out.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   out.setIndex(new THREE.BufferAttribute(indices, 1));
   out.computeBoundingSphere();
   return out;
 }
 
 /* ============================================================================
-   2. PHASE 2 & 3: GRADED EXCAVATION TERRAIN, PILE CAPS, PILES & GRADE BEAMS
+   2. DIVERSE ARCHITECTURAL URBAN BUILDINGS (5 Distinct Typologies + LOD)
    ============================================================================ */
 
-/**
- * Custom displaced BufferGeometry heightfield representing sloped cut/fill earthworks,
- * graded soil terraces, and real recessed foundation excavation trenches.
- */
-export function buildExcavationTerrain(THREE, earthMat, trenchMat) {
-  const group = new THREE.Group();
-  const w = 74, d = 94, segX = 48, segZ = 60;
-  const geo = new THREE.PlaneGeometry(w, d, segX, segZ);
-  geo.rotateX(-Math.PI / 2);
-
-  const pos = geo.getAttribute('position');
-  const colors = new Float32Array(pos.count * 3);
-  const cFlat   = new THREE.Color(0xc5a684); // Sun-dried compacted sandy cerrado earth
-  const cSlope  = new THREE.Color(0x9a7859); // Deeper cut-slope soil
-  const cGravel = new THREE.Color(0xb2afa8); // Crushed-stone sub-base blinding (brita graduada)
-  const tmp = new THREE.Color();
-
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const z = pos.getZ(i);
-    const inPitX = Math.max(0, 1 - Math.abs(x) / 28.5);
-    const inPitZ = Math.max(0, 1 - Math.abs(z + 6) / 30.5);
-    const pitFactor = Math.min(1, inPitX * 4.2) * Math.min(1, inPitZ * 4.2);
-    const pitDepth = pitFactor * -0.48;
-    const rimDist = Math.hypot(x / 33.5, (z + 6) / 36.5);
-    const berm = Math.exp(-Math.pow((rimDist - 1.04) * 5.0, 2)) * 0.28;
-    const micro = Math.sin(x * 0.31) * Math.cos(z * 0.27) * 0.05 + Math.sin(x * 0.8 + z * 0.6) * 0.02;
-    const y = -0.02 + pitDepth + berm + micro;
-    pos.setY(i, y);
-
-    if (pitFactor > 0.72) {
-      tmp.copy(cGravel).lerp(cSlope, Math.max(0, (1 - pitFactor) * 3.0));
-    } else if (pitFactor > 0.08 || berm > 0.08) {
-      tmp.copy(cFlat).lerp(cSlope, Math.min(1, pitFactor * 1.4 + berm * 2.1));
-    } else {
-      tmp.copy(cFlat).offsetHSL(0, 0, micro * 0.25);
-    }
-    colors[i * 3] = tmp.r;
-    colors[i * 3 + 1] = tmp.g;
-    colors[i * 3 + 2] = tmp.b;
-  }
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geo.computeVertexNormals();
-
-  const tintedEarthMat = earthMat.clone();
-  tintedEarthMat.vertexColors = true;
-  tintedEarthMat.color = new THREE.Color(0xffffff);
-  const terrainMesh = new THREE.Mesh(geo, tintedEarthMat);
-  terrainMesh.position.set(0.5, 0, 1);
-  terrainMesh.receiveShadow = true;
-  terrainMesh.castShadow = true;
-  group.add(terrainMesh);
-
-  // Sloped gravel construction access ramp (ExtrudeGeometry trapezoidal cross-section)
-  const rampShape = new THREE.Shape();
-  rampShape.moveTo(-4.4, 0);
-  rampShape.lineTo(4.4, 0);
-  rampShape.lineTo(3.8, 0.16);
-  rampShape.lineTo(-3.8, 0.16);
-  rampShape.closePath();
-  const rampGeo = new THREE.ExtrudeGeometry(rampShape, { depth: 24, bevelEnabled: false });
-  rampGeo.rotateY(Math.PI / 2);
-  const rampMesh = new THREE.Mesh(rampGeo, trenchMat);
-  rampMesh.position.set(16, -0.08, -3);
-  rampMesh.receiveShadow = true;
-  group.add(rampMesh);
-
-  return group;
-}
-
-/**
- * Parametric Foundations System (Phase 3):
- * Real concrete stepped pile caps (sapatas escalonadas via custom frustum BufferGeometry),
- * drilled reinforced piles (estacas via LatheGeometry + InstancedMesh), and chamfered grade tie-beams.
- */
-export function buildFoundationsSystem(THREE, concreteMat, rebarMat) {
-  const group = new THREE.Group();
-
-  // Stepped pile cap (sapata) — tapered pyramid frustum on top of rectangular plinth
-  const plinth = new THREE.BoxGeometry(2.3, 0.42, 2.3);
-  plinth.translate(0, 0.21, 0);
-  const frustum = new THREE.CylinderGeometry(0.68, 1.48, 0.52, 4);
-  frustum.rotateY(Math.PI / 4);
-  frustum.translate(0, 0.68, 0);
-  const capGeo = mergeBasicGeometries(THREE, [plinth, frustum]);
-
-  // Drilled concrete pile (estaca) via LatheGeometry with belled base
-  const pilePts = [
-    new THREE.Vector2(0.0, -2.4),
-    new THREE.Vector2(0.46, -2.4),
-    new THREE.Vector2(0.32, -1.9),
-    new THREE.Vector2(0.32, 0.05),
-    new THREE.Vector2(0.0, 0.05)
-  ];
-  const pileGeo = new THREE.LatheGeometry(pilePts, 10);
-
-  // Starter rebar dowels protruding from each pile cap
-  const dowelGeo = new THREE.CylinderGeometry(0.032, 0.032, 1.25, 6);
-  dowelGeo.translate(0, 1.25, 0);
-
-  // Structural column grid beneath Clinic footprint
-  const xs = [-22, -11, 0, 11, 22];
-  const zs = [-31, -21, -11, -1, 9, 19];
-  const count = xs.length * zs.length;
-
-  const capsInst = new THREE.InstancedMesh(capGeo, concreteMat, count);
-  const pilesInst = new THREE.InstancedMesh(pileGeo, concreteMat, count * 2);
-  const dowelsInst = new THREE.InstancedMesh(dowelGeo, rebarMat, count * 4);
-  capsInst.castShadow = capsInst.receiveShadow = true;
-  pilesInst.castShadow = true;
-
-  const dummy = new THREE.Object3D();
-  let cIdx = 0, pIdx = 0, dIdx = 0;
-  for (const z of zs) {
-    for (const x of xs) {
-      dummy.position.set(x, -0.46, z);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      capsInst.setMatrixAt(cIdx++, dummy.matrix);
-
-      for (const ox of [-0.55, 0.55]) {
-        dummy.position.set(x + ox, -0.44, z);
-        dummy.updateMatrix();
-        pilesInst.setMatrixAt(pIdx++, dummy.matrix);
-      }
-      for (const [dx, dz] of [[-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22], [0.22, 0.22]]) {
-        dummy.position.set(x + dx, -0.46, z + dz);
-        dummy.updateMatrix();
-        dowelsInst.setMatrixAt(dIdx++, dummy.matrix);
-      }
-    }
-  }
-  group.add(capsInst, pilesInst, dowelsInst);
-
-  // Chamfered grade tie-beams (vigas baldrame via ExtrudeGeometry) connecting pile caps
-  const beamProf = new THREE.Shape();
-  beamProf.moveTo(-0.22, 0);
-  beamProf.lineTo(0.22, 0);
-  beamProf.lineTo(0.22, 0.54);
-  beamProf.lineTo(0.15, 0.60);
-  beamProf.lineTo(-0.15, 0.60);
-  beamProf.lineTo(-0.22, 0.54);
-  beamProf.closePath();
-
-  const beamXGeo = new THREE.ExtrudeGeometry(beamProf, { depth: 44, bevelEnabled: false });
-  beamXGeo.rotateY(Math.PI / 2);
-  const beamsX = new THREE.InstancedMesh(beamXGeo, concreteMat, zs.length);
-  beamsX.castShadow = beamsX.receiveShadow = true;
-  zs.forEach((z, i) => {
-    dummy.position.set(-22, -0.28, z);
-    dummy.updateMatrix();
-    beamsX.setMatrixAt(i, dummy.matrix);
-  });
-  group.add(beamsX);
-
-  const beamZGeo = new THREE.ExtrudeGeometry(beamProf, { depth: 50, bevelEnabled: false });
-  const beamsZ = new THREE.InstancedMesh(beamZGeo, concreteMat, xs.length);
-  beamsZ.castShadow = beamsZ.receiveShadow = true;
-  xs.forEach((x, i) => {
-    dummy.position.set(x, -0.28, -31);
-    dummy.updateMatrix();
-    beamsZ.setMatrixAt(i, dummy.matrix);
-  });
-  group.add(beamsZ);
-
-  return { group, capsInst, pilesInst, dowelsInst, beamsX, beamsZ, totalCaps: count, totalBeamsX: zs.length, totalBeamsZ: xs.length };
-}
-
-/**
- * Underground MEP Infrastructure (Phase 4):
- * Curved stormwater/drainage conduits, potable water mains, electrical duct banks
- * (CatmullRomCurve3 + TubeGeometry) and precast conical inspection manholes (LatheGeometry).
- */
-export function buildUndergroundInfrastructure(THREE, pipeMat, conduitMat, concreteMat, ironMat) {
-  const group = new THREE.Group();
-  const waterMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.45, metalness: 0.18 });
-
-  // Main curved stormwater drainage trunk + lateral branches (TubeGeometry along CatmullRomCurve3)
-  const mainRun = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-25.5, -0.10, -34),
-    new THREE.Vector3(-25.5, -0.10, 22),
-    new THREE.Vector3(-18, -0.10, 28),
-    new THREE.Vector3(24, -0.10, 28),
-    new THREE.Vector3(38, -0.12, 12)
-  ]);
-  const mainPipe = new THREE.Mesh(new THREE.TubeGeometry(mainRun, 52, 0.36, 10, false), pipeMat);
-  mainPipe.castShadow = mainPipe.receiveShadow = true;
-  group.add(mainPipe);
-
-  // Branch lateral pipes feeding into the trunk with curved sweep elbows
-  for (const bz of [-24, -10, 6, 18]) {
-    const branchCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(18, -0.12, bz),
-      new THREE.Vector3(-12, -0.12, bz),
-      new THREE.Vector3(-22, -0.12, bz + 2.5),
-      new THREE.Vector3(-25.5, -0.10, bz + 5.0)
-    ]);
-    const bp = new THREE.Mesh(new THREE.TubeGeometry(branchCurve, 24, 0.22, 8, false), pipeMat);
-    bp.castShadow = bp.receiveShadow = true;
-    group.add(bp);
-  }
-
-  // Pressurized potable water feeder loop (curved blue HDPE pipe)
-  const waterCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(38.5, -0.06, 20),
-    new THREE.Vector3(28, -0.06, 20),
-    new THREE.Vector3(24, -0.06, 12),
-    new THREE.Vector3(24, -0.06, -18),
-    new THREE.Vector3(10, -0.06, -24)
-  ]);
-  const waterPipe = new THREE.Mesh(new THREE.TubeGeometry(waterCurve, 34, 0.16, 8, false), waterMat);
-  waterPipe.castShadow = true;
-  group.add(waterPipe);
-
-  // Secondary electrical/telecom conduit duct bank (twin amber conduits) along East entrance
-  for (const offset of [-0.22, 0.22]) {
-    const elecCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(39, -0.04, -14 + offset),
-      new THREE.Vector3(30, -0.04, -14 + offset),
-      new THREE.Vector3(24, -0.04, -8 + offset),
-      new THREE.Vector3(10, -0.04, -8 + offset)
-    ]);
-    const elecPipe = new THREE.Mesh(new THREE.TubeGeometry(elecCurve, 26, 0.13, 8, false), conduitMat);
-    elecPipe.castShadow = true;
-    group.add(elecPipe);
-  }
-
-  // Precast conical inspection manholes (poços de visita via LatheGeometry)
-  const mhPts = [
-    new THREE.Vector2(0.88, -0.55),
-    new THREE.Vector2(0.88, 0.04),
-    new THREE.Vector2(0.54, 0.30),
-    new THREE.Vector2(0.54, 0.38),
-    new THREE.Vector2(0.45, 0.38)
-  ];
-  const mhGeo = new THREE.LatheGeometry(mhPts, 16);
-  const lidGeo = new THREE.CylinderGeometry(0.45, 0.47, 0.07, 16);
-
-  const mhCoords = [[-25.5, -34], [-25.5, -4], [-25.5, 22], [6, 28], [24, 28], [30, -14]];
-  for (const [mx, mz] of mhCoords) {
-    const mh = new THREE.Mesh(mhGeo, concreteMat);
-    mh.position.set(mx, 0, mz);
-    mh.castShadow = mh.receiveShadow = true;
-    group.add(mh);
-    const lid = new THREE.Mesh(lidGeo, ironMat);
-    lid.position.set(mx, 0.39, mz);
-    lid.castShadow = true;
-    group.add(lid);
-  }
-
-  return group;
-}
-
-/* ============================================================================
-   3. ARTICULATED WARREN-TRUSS TOWER CRANE & HYDRAULIC EXCAVATOR
-   ============================================================================ */
-
-function createTubeSegmentGeo(THREE, a, b, radius, radialSegs = 5) {
-  const dir = new THREE.Vector3().subVectors(b, a);
-  const len = dir.length();
-  const geo = new THREE.CylinderGeometry(radius, radius, len, radialSegs, 1, false);
-  const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
-  const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
-  const mat = new THREE.Matrix4().compose(mid, quat, new THREE.Vector3(1, 1, 1));
-  geo.applyMatrix4(mat);
-  return geo;
-}
-
-/**
- * Detailed Tower Crane with genuine Warren-truss 3D lattice mast & triangular jib (BufferGeometry),
- * LatheGeometry slewing ring, beveled ExtrudeGeometry glazed cab, cathead tie-rods & Bézier crane hook.
- */
-export function buildDetailedTowerCrane(THREE) {
-  const group = new THREE.Group();
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0xdfa008, roughness: 0.38, metalness: 0.58 });
-  const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x283242, roughness: 0.44, metalness: 0.62 });
-  const concreteMat = new THREE.MeshStandardMaterial({ color: 0xc2c9d2, roughness: 0.88 });
-  const cabGlassMat = new THREE.MeshPhysicalMaterial({
-    color: 0x7cb0d8, roughness: 0.08, metalness: 0.15, transparent: true, opacity: 0.72
-  });
-
-  // Stepped chamfered concrete foundation plinth (ExtrudeGeometry)
-  const padShape = new THREE.Shape();
-  padShape.moveTo(-2.1, -2.1); padShape.lineTo(2.1, -2.1);
-  padShape.lineTo(2.1, 2.1); padShape.lineTo(-2.1, 2.1);
-  padShape.closePath();
-  const padGeo = new THREE.ExtrudeGeometry(padShape, { depth: 0.9, bevelEnabled: true, bevelSize: 0.12, bevelThickness: 0.12, bevelSegments: 2 });
-  padGeo.rotateX(-Math.PI / 2);
-  const pad = new THREE.Mesh(padGeo, concreteMat);
-  pad.position.y = 0.05;
-  pad.castShadow = pad.receiveShadow = true;
-  group.add(pad);
-
-  // True 3D Warren-truss square lattice mast (merged BufferGeometry — 1 draw call!)
-  const mastParts = [];
-  const hs = 0.72;
-  const bayH = 2.2;
-  const bays = 11;
-  const mastH = bays * bayH;
-  const corners = [[-hs, -hs], [hs, -hs], [hs, hs], [-hs, hs]];
-  for (const [cx, cz] of corners) {
-    mastParts.push(createTubeSegmentGeo(THREE, new THREE.Vector3(cx, 0.9, cz), new THREE.Vector3(cx, 0.9 + mastH, cz), 0.075, 6));
-  }
-  for (let b = 0; b < bays; b++) {
-    const y0 = 0.9 + b * bayH;
-    const y1 = y0 + bayH;
-    for (let f = 0; f < 4; f++) {
-      const [x0, z0] = corners[f];
-      const [x1, z1] = corners[(f + 1) % 4];
-      // Horizontal rung
-      mastParts.push(createTubeSegmentGeo(THREE, new THREE.Vector3(x0, y1, z0), new THREE.Vector3(x1, y1, z1), 0.04, 4));
-      // Alternating Warren diagonal
-      const pA = b % 2 === 0 ? new THREE.Vector3(x0, y0, z0) : new THREE.Vector3(x1, y0, z1);
-      const pB = b % 2 === 0 ? new THREE.Vector3(x1, y1, z1) : new THREE.Vector3(x0, y1, z0);
-      mastParts.push(createTubeSegmentGeo(THREE, pA, pB, 0.036, 4));
-    }
-  }
-  const mastMesh = new THREE.Mesh(mergeBasicGeometries(THREE, mastParts), steelMat);
-  mastMesh.castShadow = true;
-  group.add(mastMesh);
-
-  // Slewing ring turret via LatheGeometry
-  const slewPts = [
-    new THREE.Vector2(0.85, 0), new THREE.Vector2(0.98, 0.14),
-    new THREE.Vector2(0.88, 0.35), new THREE.Vector2(0.95, 0.52),
-    new THREE.Vector2(0.75, 0.65)
-  ];
-  const slewMesh = new THREE.Mesh(new THREE.LatheGeometry(slewPts, 18), darkSteelMat);
-  slewMesh.position.y = 0.9 + mastH;
-  slewMesh.castShadow = true;
-  group.add(slewMesh);
-
-  // Slewing Jib Assembly
-  const jibGroup = new THREE.Group();
-  jibGroup.position.y = 0.9 + mastH + 0.65;
-  group.add(jibGroup);
-
-  // Triangular 3D Warren-truss main jib (length 38m along -X) + counter-jib (+X 12m)
-  const jibParts = [];
-  const jibLen = 38;
-  const jibBays = 15;
-  const jw = 0.68, jh = 1.25;
-  const dx = jibLen / jibBays;
-  // Main 3 chords (2 bottom + 1 apex)
-  jibParts.push(createTubeSegmentGeo(THREE, new THREE.Vector3(12, 0, -jw), new THREE.Vector3(-jibLen, 0, -jw), 0.06, 5));
-  jibParts.push(createTubeSegmentGeo(THREE, new THREE.Vector3(12, 0, jw), new THREE.Vector3(-jibLen, 0, jw), 0.06, 5));
-  jibParts.push(createTubeSegmentGeo(THREE, new THREE.Vector3(0, jh, 0), new THREE.Vector3(-jibLen, jh * 0.45, 0), 0.06, 5));
-  for (let i = 0; i < jibBays; i++) {
-    const x0 = -i * dx;
-    const x1 = -(i + 1) * dx;
-    const h0 = jh * (1 - (i / jibBays) * 0.55);
-    const h1 = jh * (1 - ((i + 1) / jibBays) * 0.55);
-    // Transverse tie & diagonal webs on both triangular sides
-    jibParts.push(createTubeSegmentGeo(THREE, new THREE.Vector3(x1, 0, -jw), new THREE.Vector3(x1, 0, jw), 0.032, 4));
-    jibParts.push(createTubeSegmentGeo(THREE, new THREE.Vector3(x0, 0, -jw), new THREE.Vector3(x1, h1, 0), 0.032, 4));
-    jibParts.push(createTubeSegmentGeo(THREE, new THREE.Vector3(x0, 0, jw), new THREE.Vector3(x1, h1, 0), 0.032, 4));
-    jibParts.push(createTubeSegmentGeo(THREE, new THREE.Vector3(x1, 0, -jw), new THREE.Vector3(x1, h1, 0), 0.03, 4));
-    jibParts.push(createTubeSegmentGeo(THREE, new THREE.Vector3(x1, 0, jw), new THREE.Vector3(x1, h1, 0), 0.03, 4));
-    if (i < jibBays - 1) {
-      jibParts.push(createTubeSegmentGeo(THREE, new THREE.Vector3(x0, h0, 0), new THREE.Vector3(x1, 0, -jw), 0.028, 4));
-      jibParts.push(createTubeSegmentGeo(THREE, new THREE.Vector3(x0, h0, 0), new THREE.Vector3(x1, 0, jw), 0.028, 4));
-    }
-  }
-  // Pyramidal Cathead Apex Tower
-  const apex = new THREE.Vector3(0, 5.4, 0);
-  for (const [cx, cz] of [[-0.6, -0.6], [0.6, -0.6], [0.6, 0.6], [-0.6, 0.6]]) {
-    jibParts.push(createTubeSegmentGeo(THREE, new THREE.Vector3(cx, 0, cz), apex, 0.055, 5));
-  }
-  const jibMesh = new THREE.Mesh(mergeBasicGeometries(THREE, jibParts), steelMat);
-  jibMesh.castShadow = true;
-  jibGroup.add(jibMesh);
-
-  // Pendant stay cables (catenary TubeGeometry from cathead apex to jib & counter-jib)
-  for (const targetPt of [
-    new THREE.Vector3(-18, jh * 0.72, 0),
-    new THREE.Vector3(-33, jh * 0.52, 0),
-    new THREE.Vector3(11.5, 0.1, -jw),
-    new THREE.Vector3(11.5, 0.1, jw)
-  ]) {
-    const mid = new THREE.Vector3().lerpVectors(apex, targetPt, 0.5);
-    mid.y -= 0.18; // realistic subtle cable sag
-    const cable = new THREE.Mesh(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3([apex, mid, targetPt]), 10, 0.028, 4, false),
-      darkSteelMat
-    );
-    jibGroup.add(cable);
-  }
-
-  // Beveled Panoramic Operator Cab (ExtrudeGeometry)
-  const cabShape = new THREE.Shape();
-  cabShape.moveTo(-0.9, -0.9);
-  cabShape.lineTo(0.85, -0.9);
-  cabShape.lineTo(1.15, 0.25);
-  cabShape.lineTo(0.75, 1.0);
-  cabShape.lineTo(-0.9, 1.0);
-  cabShape.closePath();
-  const cabGeo = new THREE.ExtrudeGeometry(cabShape, { depth: 1.35, bevelEnabled: true, bevelSize: 0.06, bevelThickness: 0.06, bevelSegments: 2 });
-  const cab = new THREE.Mesh(cabGeo, darkSteelMat);
-  cab.position.set(-0.6, -0.4, 0.78);
-  cab.castShadow = true;
-  jibGroup.add(cab);
-  const cabGlass = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.25, 1.15), cabGlassMat);
-  cabGlass.position.set(-1.52, 0.1, 1.45);
-  jibGroup.add(cabGlass);
-
-  // Segmented precast concrete counterweight ballast slabs
-  for (let i = 0; i < 4; i++) {
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(0.65, 2.2, 1.85), concreteMat);
-    slab.position.set(8.8 + i * 0.78, 0.75, 0);
-    slab.castShadow = true;
-    jibGroup.add(slab);
-  }
-
-  // Trolley carriage, hoist wire ropes & forged curved hook (TubeGeometry along Bézier)
-  const trolley = new THREE.Group();
-  trolley.position.set(-19, -0.18, 0);
-  jibGroup.add(trolley);
-  const trolleyCar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.34, 1.45), darkSteelMat);
-  trolley.add(trolleyCar);
-  for (const rz of [-0.18, 0.18]) {
-    const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 10.5, 5), darkSteelMat);
-    rope.position.set(0, -5.3, rz);
-    trolley.add(rope);
-  }
-  // Sheave block + curved crane hook
-  const sheave = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.28, 12), steelMat);
-  sheave.rotation.x = Math.PI / 2;
-  sheave.position.set(0, -10.6, 0);
-  trolley.add(sheave);
-  const hookCurve = new THREE.CubicBezierCurve3(
-    new THREE.Vector3(0, -10.9, 0),
-    new THREE.Vector3(0.45, -11.4, 0),
-    new THREE.Vector3(0.32, -12.0, 0),
-    new THREE.Vector3(-0.22, -11.75, 0)
-  );
-  trolley.add(new THREE.Mesh(new THREE.TubeGeometry(hookCurve, 12, 0.055, 6, false), darkSteelMat));
-
-  return { group, jibGroup, trolley };
-}
-
-/**
- * Detailed Hydraulic Excavator (active during Phases 1–3 Earthworks & Foundations)
- * Built from ExtrudeGeometry stadium tracks, beveled cab, tapered articulated boom/stick,
- * hydraulic cylinders, and curved toothed bucket.
- */
-export function buildDetailedExcavator(THREE) {
-  const g = new THREE.Group();
-  const yellowMat = new THREE.MeshStandardMaterial({ color: 0xe2a00c, roughness: 0.38, metalness: 0.35 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x262f3d, roughness: 0.6, metalness: 0.45 });
-  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xdbe3ee, roughness: 0.18, metalness: 0.88 });
-  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x1e3a52, roughness: 0.1, metalness: 0.25, transparent: true, opacity: 0.78 });
-
-  // Stadium-profile crawler tracks via ExtrudeGeometry
-  const trackShape = new THREE.Shape();
-  trackShape.absarc(-1.55, 0.42, 0.42, Math.PI * 0.5, Math.PI * 1.5, false);
-  trackShape.absarc(1.55, 0.42, 0.42, -Math.PI * 0.5, Math.PI * 0.5, false);
-  trackShape.closePath();
-  const trackGeo = new THREE.ExtrudeGeometry(trackShape, { depth: 0.58, bevelEnabled: true, bevelSize: 0.04, bevelThickness: 0.04, bevelSegments: 2 });
-  for (const tz of [-1.25, 0.67]) {
-    const tr = new THREE.Mesh(trackGeo, darkMat);
-    tr.position.z = tz;
-    tr.castShadow = tr.receiveShadow = true;
-    g.add(tr);
-  }
-  const undercarriage = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.34, 1.65), darkMat);
-  undercarriage.position.y = 0.56;
-  g.add(undercarriage);
-
-  // Rotating upper house + sculpted counterweight
-  const house = new THREE.Group();
-  house.position.y = 0.82;
-  g.add(house);
-  const bodyShape = new THREE.Shape();
-  bodyShape.moveTo(-1.85, 0);
-  bodyShape.lineTo(1.55, 0);
-  bodyShape.lineTo(1.55, 0.85);
-  bodyShape.quadraticCurveTo(1.3, 1.15, 0.6, 1.15);
-  bodyShape.lineTo(-1.55, 1.15);
-  bodyShape.quadraticCurveTo(-2.05, 1.1, -2.05, 0.45);
-  bodyShape.closePath();
-  const bodyGeo = new THREE.ExtrudeGeometry(bodyShape, { depth: 2.15, bevelEnabled: true, bevelSize: 0.08, bevelThickness: 0.08, bevelSegments: 2 });
-  bodyGeo.translate(0, 0, -1.075);
-  const bodyMesh = new THREE.Mesh(bodyGeo, yellowMat);
-  bodyMesh.castShadow = bodyMesh.receiveShadow = true;
-  house.add(bodyMesh);
-
-  // Glazed Operator Cabin (ExtrudeGeometry)
-  const cabS = new THREE.Shape();
-  cabS.moveTo(-0.35, 0);
-  cabS.lineTo(1.15, 0);
-  cabS.lineTo(0.95, 1.45);
-  cabS.lineTo(-0.35, 1.45);
-  cabS.closePath();
-  const cabG = new THREE.ExtrudeGeometry(cabS, { depth: 0.92, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.05, bevelSegments: 2 });
-  const cabM = new THREE.Mesh(cabG, darkMat);
-  cabM.position.set(0.15, 0.35, 0.18);
-  cabM.castShadow = true;
-  house.add(cabM);
-  const cabWin = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.98, 0.96), glassMat);
-  cabWin.position.set(0.68, 1.15, 0.64);
-  house.add(cabWin);
-
-  // Articulated Boom (curved ExtrudeGeometry) + Hydraulic Cylinder + Stick + Curved Bucket
-  const boomShape = new THREE.Shape();
-  boomShape.moveTo(0, -0.25);
-  boomShape.quadraticCurveTo(1.6, 1.5, 4.2, 2.85);
-  boomShape.lineTo(4.05, 3.22);
-  boomShape.quadraticCurveTo(1.35, 1.95, -0.25, 0.25);
-  boomShape.closePath();
-  const boomGeo = new THREE.ExtrudeGeometry(boomShape, { depth: 0.38, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 1 });
-  const boom = new THREE.Mesh(boomGeo, yellowMat);
-  boom.position.set(0.85, 0.65, -0.52);
-  boom.castShadow = true;
-  house.add(boom);
-
-  // Chrome Hydraulic piston
-  const cyl = createTubeSegmentGeo(THREE, new THREE.Vector3(1.5, 0.5, -0.33), new THREE.Vector3(3.15, 2.15, -0.33), 0.09, 8);
-  house.add(new THREE.Mesh(cyl, chromeMat));
-
-  // Tapered Stick Arm
-  const stickShape = new THREE.Shape();
-  stickShape.moveTo(0, 0.2);
-  stickShape.lineTo(0.28, 0.2);
-  stickShape.lineTo(0.12, -2.55);
-  stickShape.lineTo(-0.14, -2.55);
-  stickShape.closePath();
-  const stickGeo = new THREE.ExtrudeGeometry(stickShape, { depth: 0.28, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.02 });
-  const stick = new THREE.Mesh(stickGeo, yellowMat);
-  stick.position.set(4.92, 3.55, -0.47);
-  stick.rotation.z = 0.28;
-  stick.castShadow = true;
-  house.add(stick);
-
-  // Curved Toothed Bucket (ExtrudeGeometry arc)
-  const bktShape = new THREE.Shape();
-  bktShape.moveTo(0, 0);
-  bktShape.quadraticCurveTo(-0.95, -0.25, -0.82, -1.05);
-  bktShape.lineTo(-0.05, -0.92);
-  bktShape.quadraticCurveTo(-0.55, -0.58, -0.18, -0.18);
-  bktShape.closePath();
-  const bktGeo = new THREE.ExtrudeGeometry(bktShape, { depth: 0.92, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03 });
-  const bkt = new THREE.Mesh(bktGeo, darkMat);
-  bkt.position.set(5.65, 1.18, -0.8);
-  bkt.castShadow = true;
-  house.add(bkt);
-
-  return g;
-}
-
-/* ============================================================================
-   4. SCULPTED AERODYNAMIC CONTEMPORARY VEHICLES (Bézier Extrude + Lathe Wheels)
-   ============================================================================ */
-
-export function createVehicleBlueprint(THREE) {
-  // True aerodynamic side-profile silhouette via cubic Bézier curves
-  const bodyShape = new THREE.Shape();
-  bodyShape.moveTo(-2.15, 0.36);
-  bodyShape.lineTo(-2.22, 0.62);
-  bodyShape.quadraticCurveTo(-2.12, 0.88, -1.45, 0.94); // sculpted hood
-  bodyShape.bezierCurveTo(-1.05, 1.0, -0.78, 1.38, -0.28, 1.44); // raked windshield
-  bodyShape.lineTo(0.72, 1.44); // sleek roof arc
-  bodyShape.bezierCurveTo(1.22, 1.42, 1.56, 1.05, 1.98, 0.96); // fastback rear window
-  bodyShape.quadraticCurveTo(2.22, 0.88, 2.20, 0.44); // rear bumper
-  bodyShape.lineTo(2.08, 0.34);
-  bodyShape.lineTo(-2.05, 0.34);
-  bodyShape.closePath();
-
-  const bodyGeo = new THREE.ExtrudeGeometry(bodyShape, {
-    depth: 1.58,
-    bevelEnabled: true,
-    bevelSize: 0.14,
-    bevelThickness: 0.14,
-    bevelSegments: 3
-  });
-  bodyGeo.translate(0, 0, -0.79);
-  bodyGeo.rotateY(-Math.PI / 2); // Align forward direction to +Z
-
-  // Sculpted upper greenhouse glazing volume
-  const glassShape = new THREE.Shape();
-  glassShape.moveTo(-1.12, 0.96);
-  glassShape.bezierCurveTo(-0.85, 1.24, -0.58, 1.38, -0.22, 1.39);
-  glassShape.lineTo(0.68, 1.39);
-  glassShape.bezierCurveTo(1.1, 1.36, 1.38, 1.08, 1.62, 0.96);
-  glassShape.closePath();
-  const glassGeo = new THREE.ExtrudeGeometry(glassShape, {
-    depth: 1.46,
-    bevelEnabled: true,
-    bevelSize: 0.06,
-    bevelThickness: 0.06,
-    bevelSegments: 2
-  });
-  glassGeo.translate(0, 0, -0.73);
-  glassGeo.rotateY(-Math.PI / 2);
-
-  // Realistic Tire & Recessed Alloy Rim via LatheGeometry
-  const tirePts = [
-    new THREE.Vector2(0.19, -0.11),
-    new THREE.Vector2(0.30, -0.11),
-    new THREE.Vector2(0.33, -0.07),
-    new THREE.Vector2(0.33, 0.07),
-    new THREE.Vector2(0.30, 0.11),
-    new THREE.Vector2(0.19, 0.11)
-  ];
-  const tireGeo = new THREE.LatheGeometry(tirePts, 16);
-  tireGeo.rotateZ(Math.PI / 2);
-
-  const rimGeo = new THREE.CylinderGeometry(0.20, 0.20, 0.18, 12);
-  rimGeo.rotateZ(Math.PI / 2);
-
-  const glassMat = new THREE.MeshPhysicalMaterial({
-    color: 0x162231, roughness: 0.08, metalness: 0.22, reflectivity: 0.95
-  });
-  const tireMat = new THREE.MeshStandardMaterial({ color: 0x1a202c, roughness: 0.88 });
-  const rimMat = new THREE.MeshStandardMaterial({ color: 0xd9e1ec, roughness: 0.25, metalness: 0.82 });
-  const headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff8e1, emissiveIntensity: 0.45 });
-  const tailMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, emissive: 0x991b1b, emissiveIntensity: 0.35 });
-
-  return function spawnCar(x, z, rotY, paintHex) {
-    const g = new THREE.Group();
-    const paintMat = new THREE.MeshPhysicalMaterial({
-      color: paintHex,
-      roughness: 0.22,
-      metalness: 0.42,
-      clearcoat: 0.75,
-      clearcoatRoughness: 0.18
-    });
-    const body = new THREE.Mesh(bodyGeo, paintMat);
-    body.castShadow = body.receiveShadow = true;
-    g.add(body);
-
-    const glass = new THREE.Mesh(glassGeo, glassMat);
-    g.add(glass);
-
-    // LED headlight & taillight strips
-    const hl = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.11, 0.08), headMat);
-    hl.position.set(0, 0.68, 2.22);
-    g.add(hl);
-    const tl = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.10, 0.08), tailMat);
-    tl.position.set(0, 0.74, -2.20);
-    g.add(tl);
-
-    for (const [wx, wz] of [[-0.86, 1.32], [0.86, 1.32], [-0.86, -1.32], [0.86, -1.32]]) {
-      const tire = new THREE.Mesh(tireGeo, tireMat);
-      tire.position.set(wx, 0.33, wz);
-      tire.castShadow = true;
-      g.add(tire);
-      const rim = new THREE.Mesh(rimGeo, rimMat);
-      rim.position.set(wx, 0.33, wz);
-      g.add(rim);
-    }
-
-    g.position.set(x, 0, z);
-    g.rotation.y = rotY;
-    return g;
-  };
-}
-
-/* ============================================================================
-   5. ORGANIC PARAMETRIC BOTANICAL TREES (Tapered Spline Trunks + Frond Canopies + LOD)
-   ============================================================================ */
-
-function buildTaperedBranchGeo(THREE, points, rStart, rEnd, tubularSegs = 8, radialSegs = 6) {
-  const curve = new THREE.CatmullRomCurve3(points);
-  const frames = curve.computeFrenetFrames(tubularSegs, false);
-  const verts = [];
-  const norms = [];
-  const idxs = [];
-
-  for (let i = 0; i <= tubularSegs; i++) {
-    const t = i / tubularSegs;
-    const center = curve.getPointAt(t);
-    const r = rStart + (rEnd - rStart) * t;
-    const N = frames.normals[i];
-    const B = frames.binormals[i];
-    for (let j = 0; j <= radialSegs; j++) {
-      const a = (j / radialSegs) * Math.PI * 2;
-      const ca = Math.cos(a), sa = Math.sin(a);
-      const nx = ca * N.x + sa * B.x;
-      const ny = ca * N.y + sa * B.y;
-      const nz = ca * N.z + sa * B.z;
-      verts.push(center.x + r * nx, center.y + r * ny, center.z + r * nz);
-      norms.push(nx, ny, nz);
-    }
-  }
-  const stride = radialSegs + 1;
-  for (let i = 0; i < tubularSegs; i++) {
-    for (let j = 0; j < radialSegs; j++) {
-      const a = i * stride + j;
-      const b = (i + 1) * stride + j;
-      const c = (i + 1) * stride + (j + 1);
-      const d = i * stride + (j + 1);
-      idxs.push(a, b, d, b, c, d);
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(norms, 3));
-  geo.setIndex(idxs);
-  return geo;
-}
-
-/**
- * Generates an organic, displaced multi-frond foliage cluster geometry with baked
- * radial ambient-occlusion vertex colors (darker interior shade, brighter outer leaves).
- */
-function createOrganicFoliageClusterGeo(THREE, seedVal = 7) {
-  let s = seedVal;
-  const rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
-  const base = new THREE.IcosahedronGeometry(1.0, 2);
-  const pos = base.getAttribute('position');
-  const colors = new Float32Array(pos.count * 3);
-  const cInner = new THREE.Color(0x3a6434);
-  const cOuter = new THREE.Color(0x7bb25b);
-  const tmp = new THREE.Color();
-
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-    // Multi-frequency organic botanical lobing (eliminates any smooth geometric ball look)
-    const lobe =
-      1.0 +
-      0.24 * Math.sin(x * 3.8 + y * 2.5) +
-      0.18 * Math.cos(z * 4.3 - y * 3.1) +
-      0.12 * (rnd() - 0.5);
-    const nx = x * lobe * 1.18;
-    const ny = y * lobe * 0.78;
-    const nz = z * lobe * 1.18;
-    pos.setXYZ(i, nx, ny, nz);
-
-    const sunBias = Math.max(0, Math.min(1, (ny + 0.75) / 1.55)) * 0.65 + (lobe - 0.72) * 0.55;
-    tmp.copy(cInner).lerp(cOuter, Math.max(0, Math.min(1, sunBias)));
-    colors[i * 3] = tmp.r;
-    colors[i * 3 + 1] = tmp.g;
-    colors[i * 3 + 2] = tmp.b;
-  }
-  base.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  base.computeVertexNormals();
-  return base;
-}
-
-export function createTreeFactory(THREE) {
-  const barkPbr = createPbrSurfaceSet(THREE, {
-    baseHex: 0x5c4637, variance: 16, roughBase: 0.94, normalStrength: 2.8, size: 64, repeat: 4, seed: 88
-  });
-  const barkMat = new THREE.MeshStandardMaterial({
-    map: barkPbr.map, normalMap: barkPbr.normalMap, roughnessMap: barkPbr.roughnessMap, roughness: 0.94
-  });
-  const leafMat = new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: 0.78, metalness: 0.02, flatShading: false
-  });
-  const clusterA = createOrganicFoliageClusterGeo(THREE, 17);
-  const clusterB = createOrganicFoliageClusterGeo(THREE, 43);
-
-  // Shared merged spline trunk + 4 primary branches
-  const trunkParts = [
-    buildTaperedBranchGeo(THREE, [
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(0.08, 1.4, -0.05),
-      new THREE.Vector3(-0.04, 2.9, 0.06),
-      new THREE.Vector3(0.02, 4.1, 0)
-    ], 0.28, 0.11, 8, 7),
-    buildTaperedBranchGeo(THREE, [
-      new THREE.Vector3(-0.02, 2.5, 0.04),
-      new THREE.Vector3(0.75, 3.4, 0.45),
-      new THREE.Vector3(1.45, 4.15, 0.82)
-    ], 0.13, 0.05, 6, 5),
-    buildTaperedBranchGeo(THREE, [
-      new THREE.Vector3(0.02, 2.7, -0.02),
-      new THREE.Vector3(-0.82, 3.55, 0.35),
-      new THREE.Vector3(-1.38, 4.25, 0.65)
-    ], 0.12, 0.045, 6, 5),
-    buildTaperedBranchGeo(THREE, [
-      new THREE.Vector3(0.0, 2.65, -0.04),
-      new THREE.Vector3(0.35, 3.6, -0.88),
-      new THREE.Vector3(0.65, 4.35, -1.42)
-    ], 0.12, 0.045, 6, 5),
-    buildTaperedBranchGeo(THREE, [
-      new THREE.Vector3(-0.03, 2.9, 0.0),
-      new THREE.Vector3(-0.62, 3.75, -0.78),
-      new THREE.Vector3(-1.05, 4.5, -1.25)
-    ], 0.11, 0.04, 6, 5)
-  ];
-  const sharedTrunkGeo = mergeBasicGeometries(THREE, trunkParts);
-
-  return function spawnTree(x, z, scale = 1.0, variant = 0) {
-    const lod = new THREE.LOD();
-
-    // LOD 0 (Detailed close/mid range: bifurcated spline trunk + 6 overlapping organic bough clusters)
-    const hi = new THREE.Group();
-    const trunk = new THREE.Mesh(sharedTrunkGeo, barkMat);
-    trunk.castShadow = trunk.receiveShadow = true;
-    hi.add(trunk);
-
-    const boughs = [
-      [0.0,  5.0,  0.0,  1.65, clusterA],
-      [1.35, 4.25, 0.75, 1.25, clusterB],
-      [-1.3, 4.35, 0.6,  1.28, clusterA],
-      [0.65, 4.4, -1.35, 1.22, clusterB],
-      [-1.0, 4.55,-1.15, 1.18, clusterA],
-      [0.25, 5.65,-0.25, 1.15, clusterB]
-    ];
-    for (const [bx, by, bz, bs, geo] of boughs) {
-      const m = new THREE.Mesh(geo, leafMat);
-      m.position.set(bx, by, bz);
-      m.scale.setScalar(bs);
-      m.rotation.y = (variant * 1.3 + bx) % 6.28;
-      m.castShadow = true;
-      m.receiveShadow = true;
-      hi.add(m);
-    }
-    lod.addLevel(hi, 0);
-
-    // LOD 1 (Far distance > 145m: lightweight trunk + 2 clusters)
-    const lo = new THREE.Group();
-    lo.add(new THREE.Mesh(sharedTrunkGeo, barkMat));
-    const cMain = new THREE.Mesh(clusterA, leafMat);
-    cMain.position.set(0, 4.8, 0);
-    cMain.scale.setScalar(2.25);
-    cMain.castShadow = true;
-    lo.add(cMain);
-    lod.addLevel(lo, 145);
-
-    lod.position.set(x, 0, z);
-    lod.rotation.y = (variant * 1.17) % (Math.PI * 2);
-    lod.scale.setScalar(scale);
-    return lod;
-  };
-}
-
-/* ============================================================================
-   6. ARCHITECTURAL CONTEXT BUILDINGS WITH REAL CARVED 3D OPENINGS & LOD
-   ============================================================================ */
-
-/**
- * Creates a contemporary commercial/institutional context building featuring:
- * - Real 3D recessed window openings carved via THREE.Shape holes + ExtrudeGeometry
- * - Recessed reflective curtain-wall glazing + vertical aluminum mullions
- * - Chamfered concrete slab eyebrows & parapet coping
- * - Ground-floor colonnade podium + rooftop mechanical penthouse with cylindrical exhausts
- * - Wrapped in THREE.LOD for distance optimization
- */
-export function buildDetailedContextBuilding(THREE, { w, h, d, x, z, concreteMat, glassMat, mullionMat, roofMat }) {
+export function buildUrbanBuilding(THREE, {
+  style = 'corporate_glass',
+  w, h, d, x, z, rotY = 0,
+  materials
+}) {
   const lod = new THREE.LOD();
-  const floorH = 3.8;
-  const podiumH = 4.2;
+  const {
+    concreteMat, warmStoneMat, terracottaMat, offWhiteMat,
+    darkGlassMat, blueGlassMat, railingGlassMat,
+    mullionMat, darkMetalMat, roofMat, woodMat, grassMat
+  } = materials;
+
+  const floorH = style === 'residential_balconies' ? 3.2 : 3.8;
+  const podiumH = style === 'modernist_pilotis' ? 4.8 : 4.2;
   const upperH = Math.max(floorH * 2, h - podiumH);
   const floors = Math.max(2, Math.floor(upperH / floorH));
   const actualUpperH = floors * floorH;
   const totalH = podiumH + actualUpperH;
 
-  // Helper: build one extruded facade wall with real carved rectangular window holes
-  function buildPerforatedWall(wallW, wallH, wallThick, cols) {
+  function buildPerforatedWall(wallW, wallH, wallThick, cols, winWRatio = 0.68, winHRatio = 0.56) {
     const shape = new THREE.Shape();
     shape.moveTo(-wallW / 2, 0);
     shape.lineTo(wallW / 2, 0);
@@ -1078,268 +316,358 @@ export function buildDetailedContextBuilding(THREE, { w, h, d, x, z, concreteMat
     shape.lineTo(-wallW / 2, wallH);
     shape.closePath();
 
-    const marginX = 1.4;
-    const usableW = wallW - marginX * 2;
+    const marginX = 1.6;
+    const usableW = Math.max(4, wallW - marginX * 2);
     const bayW = usableW / cols;
-    const winW = bayW * 0.72;
-    const winH = floorH * 0.56;
+    const winW = Math.min(bayW - 0.5, bayW * winWRatio);
+    const winH = floorH * winHRatio;
+    const rowCount = Math.max(1, Math.floor(wallH / floorH));
 
-    for (let f = 0; f < floors; f++) {
-      const y0 = f * floorH + floorH * 0.24;
+    for (let f = 0; f < rowCount; f++) {
+      const y0 = f * floorH + floorH * 0.22;
+      const y1 = y0 + winH;
+      if (y0 < 0.25 || y1 > wallH - 0.25) continue;
       for (let c = 0; c < cols; c++) {
         const cx = -wallW / 2 + marginX + (c + 0.5) * bayW;
+        const x0 = cx - winW / 2;
+        const x1 = cx + winW / 2;
+        if (x0 < -wallW / 2 + 0.35 || x1 > wallW / 2 - 0.35) continue;
         const hole = new THREE.Path();
-        hole.moveTo(cx - winW / 2, y0);
-        hole.lineTo(cx + winW / 2, y0);
-        hole.lineTo(cx + winW / 2, y0 + winH);
-        hole.lineTo(cx - winW / 2, y0 + winH);
+        hole.moveTo(x0, y0);
+        hole.lineTo(x1, y0);
+        hole.lineTo(x1, y1);
+        hole.lineTo(x0, y1);
         hole.closePath();
         shape.holes.push(hole);
       }
     }
     const geo = new THREE.ExtrudeGeometry(shape, {
-      depth: wallThick,
-      bevelEnabled: true,
-      bevelSize: 0.04,
-      bevelThickness: 0.04,
-      bevelSegments: 1
+      depth: wallThick, bevelEnabled: false
     });
     geo.translate(0, 0, -wallThick / 2);
     return geo;
   }
 
-  // --- LOD 0: Full Architectural Geometry ---
-  const hi = new THREE.Group();
-
-  // Recessed dark glazed core behind perforated walls
-  const core = new THREE.Mesh(new THREE.BoxGeometry(w - 0.85, actualUpperH - 0.2, d - 0.85), glassMat);
-  core.position.y = podiumH + actualUpperH / 2;
-  hi.add(core);
-
-  const colsX = Math.max(3, Math.min(8, Math.round(w / 5.2)));
-  const colsZ = Math.max(3, Math.min(8, Math.round(d / 5.2)));
-  const frontWallGeo = buildPerforatedWall(w, actualUpperH, 0.42, colsX);
-  const sideWallGeo = buildPerforatedWall(d, actualUpperH, 0.42, colsZ);
-
-  const fWall = new THREE.Mesh(frontWallGeo, concreteMat);
-  fWall.position.set(0, podiumH, d / 2 - 0.21);
-  fWall.castShadow = fWall.receiveShadow = true;
-  hi.add(fWall);
-
-  const bWall = new THREE.Mesh(frontWallGeo, concreteMat);
-  bWall.position.set(0, podiumH, -d / 2 + 0.21);
-  bWall.castShadow = bWall.receiveShadow = true;
-  hi.add(bWall);
-
-  const rWall = new THREE.Mesh(sideWallGeo, concreteMat);
-  rWall.rotation.y = Math.PI / 2;
-  rWall.position.set(w / 2 - 0.21, podiumH, 0);
-  rWall.castShadow = rWall.receiveShadow = true;
-  hi.add(rWall);
-
-  const lWall = new THREE.Mesh(sideWallGeo, concreteMat);
-  lWall.rotation.y = Math.PI / 2;
-  lWall.position.set(-w / 2 + 0.21, podiumH, 0);
-  lWall.castShadow = lWall.receiveShadow = true;
-  hi.add(lWall);
-
-  // Horizontal architectural brise-soleil / slab eyebrow ledges at each storey
-  const ledgeParts = [];
-  for (let f = 0; f <= floors; f++) {
-    const ly = podiumH + f * floorH;
-    const lg = new THREE.BoxGeometry(w + 0.65, 0.24, d + 0.65);
-    lg.translate(0, ly, 0);
-    ledgeParts.push(lg);
-  }
-  const ledges = new THREE.Mesh(mergeBasicGeometries(THREE, ledgeParts), mullionMat);
-  ledges.castShadow = ledges.receiveShadow = true;
-  hi.add(ledges);
-
-  // Ground-floor recessed glazed lobby + perimeter colonnade columns
-  const lobby = new THREE.Mesh(new THREE.BoxGeometry(w - 2.6, podiumH, d - 2.6), glassMat);
-  lobby.position.y = podiumH / 2;
-  hi.add(lobby);
-
-  const colParts = [];
-  const colGeoBase = new THREE.CylinderGeometry(0.32, 0.36, podiumH, 8);
-  for (let i = 0; i <= colsX; i++) {
-    const cx = -w / 2 + 0.7 + (i / colsX) * (w - 1.4);
-    for (const cz of [-d / 2 + 0.7, d / 2 - 0.7]) {
-      const cg = colGeoBase.clone();
-      cg.translate(cx, podiumH / 2, cz);
-      colParts.push(cg);
+  function addRooftopMechanical(parent, topY, rw, rd) {
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(rw - 0.5, 0.55, rd - 0.5), roofMat);
+    deck.position.y = topY + 0.25;
+    deck.receiveShadow = true;
+    parent.add(deck);
+    const pent = new THREE.Mesh(new THREE.BoxGeometry(rw * 0.38, 2.35, rd * 0.38), roofMat);
+    pent.position.set(-rw * 0.1, topY + 1.48, 0);
+    pent.castShadow = pent.receiveShadow = true;
+    parent.add(pent);
+    for (const dx of [-1.4, 0.6, 2.4]) {
+      const unit = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 1.25, 10), mullionMat);
+      unit.position.set(rw * 0.22 + dx * 0.45, topY + 0.9, -rd * 0.16);
+      unit.castShadow = true;
+      parent.add(unit);
     }
   }
-  colGeoBase.dispose();
-  const colonnade = new THREE.Mesh(mergeBasicGeometries(THREE, colParts), concreteMat);
-  colonnade.castShadow = colonnade.receiveShadow = true;
-  hi.add(colonnade);
 
-  // Chamfered roof parapet + recessed mechanical penthouse + cylindrical exhaust ducts
-  const roofDeck = new THREE.Mesh(new THREE.BoxGeometry(w - 0.6, 0.55, d - 0.6), roofMat);
-  roofDeck.position.y = totalH + 0.25;
-  roofDeck.receiveShadow = true;
-  hi.add(roofDeck);
+  const hi = new THREE.Group();
+  const colsX = Math.max(3, Math.min(7, Math.round(w / 5.8)));
+  const colsZ = Math.max(3, Math.min(7, Math.round(d / 5.8)));
 
-  const pent = new THREE.Mesh(new THREE.BoxGeometry(w * 0.42, 2.4, d * 0.42), roofMat);
-  pent.position.set(-w * 0.08, totalH + 1.5, 0);
-  pent.castShadow = pent.receiveShadow = true;
-  hi.add(pent);
+  if (style === 'corporate_glass') {
+    // Typology 1: Contemporary Glass Corporate Tower + Brise-Soleil Fins + Cantilevered Canopy
+    const core = new THREE.Mesh(new THREE.BoxGeometry(w - 0.5, actualUpperH, d - 0.5), blueGlassMat);
+    core.position.y = podiumH + actualUpperH / 2;
+    core.castShadow = core.receiveShadow = true;
+    hi.add(core);
 
-  for (const dx of [-1.8, 0.4, 2.6]) {
-    const duct = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 1.35, 10), mullionMat);
-    duct.position.set(w * 0.22 + dx * 0.5, totalH + 0.9, -d * 0.18);
-    duct.castShadow = true;
-    hi.add(duct);
+    const finParts = [];
+    // Horizontal slab spandrels + vertical aluminum fins
+    for (let f = 0; f <= floors; f++) {
+      const ly = podiumH + f * floorH;
+      const sp = new THREE.BoxGeometry(w + 0.3, 0.55, d + 0.3);
+      sp.translate(0, ly, 0);
+      finParts.push(sp);
+    }
+    for (let c = 0; c <= colsX; c++) {
+      const fx = -w / 2 + (c / colsX) * w;
+      for (const fz of [-d / 2 - 0.18, d / 2 + 0.18]) {
+        const fin = new THREE.BoxGeometry(0.18, actualUpperH, 0.55);
+        fin.translate(fx, podiumH + actualUpperH / 2, fz);
+        finParts.push(fin);
+      }
+    }
+    for (let c = 0; c <= colsZ; c++) {
+      const fz = -d / 2 + (c / colsZ) * d;
+      for (const fx of [-w / 2 - 0.18, w / 2 + 0.18]) {
+        const fin = new THREE.BoxGeometry(0.55, actualUpperH, 0.18);
+        fin.translate(fx, podiumH + actualUpperH / 2, fz);
+        finParts.push(fin);
+      }
+    }
+    const fins = new THREE.Mesh(mergeBasicGeometries(THREE, finParts), darkMetalMat);
+    fins.castShadow = fins.receiveShadow = true;
+    hi.add(fins);
+
+    // Recessed glazed lobby + curved entrance marquee (ExtrudeGeometry)
+    const lobby = new THREE.Mesh(new THREE.BoxGeometry(w - 3.2, podiumH, d - 3.2), darkGlassMat);
+    lobby.position.y = podiumH / 2;
+    hi.add(lobby);
+    const mqS = new THREE.Shape();
+    mqS.moveTo(0, 0); mqS.lineTo(3.4, 0.18); mqS.lineTo(3.4, 0.38); mqS.lineTo(0, 0.52); mqS.closePath();
+    const mqGeo = new THREE.ExtrudeGeometry(mqS, { depth: w * 0.55, bevelEnabled: false });
+    mqGeo.rotateY(Math.PI / 2);
+    mqGeo.translate(-w * 0.275, podiumH - 0.45, d / 2 - 0.3);
+    const marquee = new THREE.Mesh(mqGeo, darkMetalMat);
+    marquee.castShadow = true;
+    hi.add(marquee);
+    addRooftopMechanical(hi, totalH, w, d);
+
+  } else if (style === 'residential_balconies') {
+    // Typology 2: Contemporary Residential Block with Recessed Balconies & Glass Guardrails
+    const bodyCore = new THREE.Mesh(new THREE.BoxGeometry(w - 2.4, actualUpperH, d - 2.4), offWhiteMat);
+    bodyCore.position.y = podiumH + actualUpperH / 2;
+    bodyCore.castShadow = bodyCore.receiveShadow = true;
+    hi.add(bodyCore);
+
+    // Recessed apartment window glazing bands behind balconies
+    for (let f = 0; f < floors; f++) {
+      const wy = podiumH + f * floorH + floorH * 0.52;
+      const glz = new THREE.Mesh(new THREE.BoxGeometry(w - 2.25, floorH * 0.62, d - 2.25), darkGlassMat);
+      glz.position.y = wy;
+      hi.add(glz);
+    }
+
+    // Projecting Balcony Slabs + Side Privacy Dividers + Laminated Glass Railings
+    const slabParts = [];
+    const railParts = [];
+    for (let f = 0; f <= floors; f++) {
+      const sy = podiumH + f * floorH;
+      const sl = new THREE.BoxGeometry(w + 0.4, 0.28, d + 0.4);
+      sl.translate(0, sy, 0);
+      slabParts.push(sl);
+      if (f < floors) {
+        // Glass railing wrap on front & back balconies
+        const rgF = new THREE.BoxGeometry(w - 0.6, 1.05, 0.08);
+        rgF.translate(0, sy + 0.65, d / 2 + 0.1);
+        railParts.push(rgF);
+        const rgB = new THREE.BoxGeometry(w - 0.6, 1.05, 0.08);
+        rgB.translate(0, sy + 0.65, -d / 2 - 0.1);
+        railParts.push(rgB);
+        // Side balcony privacy partition walls
+        for (const sx of [-w / 2 + 0.16, 0, w / 2 - 0.16]) {
+          const dvF = new THREE.BoxGeometry(0.26, floorH - 0.28, 1.45);
+          dvF.translate(sx, sy + floorH * 0.5, d / 2 - 0.55);
+          slabParts.push(dvF);
+          const dvB = new THREE.BoxGeometry(0.26, floorH - 0.28, 1.45);
+          dvB.translate(sx, sy + floorH * 0.5, -d / 2 + 0.55);
+          slabParts.push(dvB);
+        }
+      }
+    }
+    const slabsM = new THREE.Mesh(mergeBasicGeometries(THREE, slabParts), warmStoneMat);
+    slabsM.castShadow = slabsM.receiveShadow = true;
+    hi.add(slabsM);
+    const railsM = new THREE.Mesh(mergeBasicGeometries(THREE, railParts), railingGlassMat);
+    hi.add(railsM);
+
+    // Podium base + ground planters
+    const pod = new THREE.Mesh(new THREE.BoxGeometry(w - 1.2, podiumH, d - 1.2), warmStoneMat);
+    pod.position.y = podiumH / 2;
+    pod.castShadow = pod.receiveShadow = true;
+    hi.add(pod);
+    const planter = new THREE.Mesh(new THREE.BoxGeometry(w * 0.65, 0.65, 1.2), grassMat);
+    planter.position.set(0, 0.35, d / 2 + 0.45);
+    hi.add(planter);
+    addRooftopMechanical(hi, totalH, w, d);
+
+  } else if (style === 'commercial_terracotta') {
+    // Typology 3: Warm Terracotta / Architectural Masonry with Deep Carved 3D Openings
+    const core = new THREE.Mesh(new THREE.BoxGeometry(w - 0.9, actualUpperH - 0.2, d - 0.9), darkGlassMat);
+    core.position.y = podiumH + actualUpperH / 2;
+    hi.add(core);
+
+    const fGeo = buildPerforatedWall(w, actualUpperH, 0.52, colsX, 0.66, 0.58);
+    const sGeo = buildPerforatedWall(d, actualUpperH, 0.52, colsZ, 0.66, 0.58);
+    for (const [geo, px, pz, ry] of [
+      [fGeo, 0, d / 2 - 0.26, 0], [fGeo, 0, -d / 2 + 0.26, 0],
+      [sGeo, w / 2 - 0.26, 0, Math.PI / 2], [sGeo, -w / 2 + 0.26, 0, Math.PI / 2]
+    ]) {
+      const m = new THREE.Mesh(geo, terracottaMat);
+      m.position.set(px, podiumH, pz);
+      m.rotation.y = ry;
+      m.castShadow = m.receiveShadow = true;
+      hi.add(m);
+    }
+    const ledgeParts = [];
+    for (let f = 0; f <= floors; f++) {
+      const lg = new THREE.BoxGeometry(w + 0.72, 0.26, d + 0.72);
+      lg.translate(0, podiumH + f * floorH, 0);
+      ledgeParts.push(lg);
+    }
+    const ledges = new THREE.Mesh(mergeBasicGeometries(THREE, ledgeParts), warmStoneMat);
+    ledges.castShadow = ledges.receiveShadow = true;
+    hi.add(ledges);
+
+    const lobby = new THREE.Mesh(new THREE.BoxGeometry(w - 2.2, podiumH, d - 2.2), darkGlassMat);
+    lobby.position.y = podiumH / 2;
+    hi.add(lobby);
+    const colParts = [];
+    const cBase = new THREE.BoxGeometry(0.65, podiumH, 0.65);
+    for (let i = 0; i <= colsX; i++) {
+      const cx = -w / 2 + 0.7 + (i / colsX) * (w - 1.4);
+      for (const cz of [-d / 2 + 0.7, d / 2 - 0.7]) {
+        const cg = cBase.clone(); cg.translate(cx, podiumH / 2, cz); colParts.push(cg);
+      }
+    }
+    cBase.dispose();
+    const colsM = new THREE.Mesh(mergeBasicGeometries(THREE, colParts), warmStoneMat);
+    colsM.castShadow = colsM.receiveShadow = true;
+    hi.add(colsM);
+    addRooftopMechanical(hi, totalH, w, d);
+
+  } else if (style === 'modernist_pilotis') {
+    // Typology 4: Brasília Modernist Superquadra Block on Sculptural Cylindrical Pilotis + Sun Louvers
+    const core = new THREE.Mesh(new THREE.BoxGeometry(w - 0.85, actualUpperH - 0.15, d - 0.85), blueGlassMat);
+    core.position.y = podiumH + actualUpperH / 2;
+    hi.add(core);
+
+    const fGeo = buildPerforatedWall(w, actualUpperH, 0.44, colsX, 0.76, 0.56);
+    const sGeo = buildPerforatedWall(d, actualUpperH, 0.44, colsZ, 0.72, 0.56);
+    for (const [geo, px, pz, ry] of [
+      [fGeo, 0, d / 2 - 0.22, 0], [fGeo, 0, -d / 2 + 0.22, 0],
+      [sGeo, w / 2 - 0.22, 0, Math.PI / 2], [sGeo, -w / 2 + 0.22, 0, Math.PI / 2]
+    ]) {
+      const m = new THREE.Mesh(geo, concreteMat);
+      m.position.set(px, podiumH, pz);
+      m.rotation.y = ry;
+      m.castShadow = m.receiveShadow = true;
+      hi.add(m);
+    }
+    // Generous cantilevered modernist roof eaves & slab overhang
+    const overhangParts = [];
+    for (let f = 0; f <= floors; f++) {
+      const extra = f === floors ? 1.85 : 0.75;
+      const lg = new THREE.BoxGeometry(w + extra, f === floors ? 0.42 : 0.24, d + extra);
+      lg.translate(0, podiumH + f * floorH, 0);
+      overhangParts.push(lg);
+    }
+    const overhangs = new THREE.Mesh(mergeBasicGeometries(THREE, overhangParts), offWhiteMat);
+    overhangs.castShadow = overhangs.receiveShadow = true;
+    hi.add(overhangs);
+
+    // Open modernist pilotis colonnade + small recessed glass stair core
+    const stairCore = new THREE.Mesh(new THREE.BoxGeometry(w * 0.26, podiumH, d * 0.52), darkGlassMat);
+    stairCore.position.y = podiumH / 2;
+    hi.add(stairCore);
+
+    const pParts = [];
+    const pilGeo = new THREE.CylinderGeometry(0.38, 0.44, podiumH, 12);
+    for (let i = 0; i <= colsX; i++) {
+      const cx = -w / 2 + 1.2 + (i / colsX) * (w - 2.4);
+      for (const cz of [-d / 2 + 1.4, 0, d / 2 - 1.4]) {
+        const cg = pilGeo.clone(); cg.translate(cx, podiumH / 2, cz); pParts.push(cg);
+      }
+    }
+    pilGeo.dispose();
+    const pilotis = new THREE.Mesh(mergeBasicGeometries(THREE, pParts), concreteMat);
+    pilotis.castShadow = pilotis.receiveShadow = true;
+    hi.add(pilotis);
+    addRooftopMechanical(hi, totalH, w, d);
+
+  } else {
+    // Typology 5: Stepped Mid-Rise with Upper Setback Terrace, Garden Bed & Pitched Roof Crown
+    const lowerFloors = Math.max(2, Math.floor(floors * 0.65));
+    const lowerH = lowerFloors * floorH;
+    const upperSetH = Math.max(floorH, actualUpperH - lowerH);
+
+    const lowerCore = new THREE.Mesh(new THREE.BoxGeometry(w - 0.85, lowerH, d - 0.85), darkGlassMat);
+    lowerCore.position.y = podiumH + lowerH / 2;
+    hi.add(lowerCore);
+
+    const lfGeo = buildPerforatedWall(w, lowerH, 0.42, colsX, 0.68, 0.56);
+    const lsGeo = buildPerforatedWall(d, lowerH, 0.42, colsZ, 0.68, 0.56);
+    // Clip height visually by only building lowerH walls
+    const lFront = new THREE.Mesh(lfGeo, warmStoneMat);
+    lFront.position.set(0, podiumH, d / 2 - 0.21);
+    lFront.castShadow = lFront.receiveShadow = true;
+    hi.add(lFront);
+    const lBack = new THREE.Mesh(lfGeo, warmStoneMat);
+    lBack.position.set(0, podiumH, -d / 2 + 0.21);
+    lBack.castShadow = lBack.receiveShadow = true;
+    hi.add(lBack);
+    const lRight = new THREE.Mesh(lsGeo, warmStoneMat);
+    lRight.rotation.y = Math.PI / 2;
+    lRight.position.set(w / 2 - 0.21, podiumH, 0);
+    lRight.castShadow = lRight.receiveShadow = true;
+    hi.add(lRight);
+    const lLeft = new THREE.Mesh(lsGeo, warmStoneMat);
+    lLeft.rotation.y = Math.PI / 2;
+    lLeft.position.set(-w / 2 + 0.21, podiumH, 0);
+    lLeft.castShadow = lLeft.receiveShadow = true;
+    hi.add(lLeft);
+
+    // Podium base
+    const pod = new THREE.Mesh(new THREE.BoxGeometry(w - 0.4, podiumH, d - 0.4), concreteMat);
+    pod.position.y = podiumH / 2;
+    pod.castShadow = pod.receiveShadow = true;
+    hi.add(pod);
+
+    // Stepped terrace roof garden + upper setback pavilion
+    const terraceY = podiumH + lowerH;
+    const terrace = new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, 0.35, d + 0.5), offWhiteMat);
+    terrace.position.y = terraceY;
+    terrace.receiveShadow = true;
+    hi.add(terrace);
+    const garden = new THREE.Mesh(new THREE.BoxGeometry(w - 1.8, 0.28, d - 1.8), grassMat);
+    garden.position.y = terraceY + 0.25;
+    hi.add(garden);
+
+    const uw = w * 0.72, ud = d * 0.72;
+    const uBody = new THREE.Mesh(new THREE.BoxGeometry(uw, upperSetH, ud), offWhiteMat);
+    uBody.position.y = terraceY + upperSetH / 2;
+    uBody.castShadow = uBody.receiveShadow = true;
+    hi.add(uBody);
+    const uBand = new THREE.Mesh(new THREE.BoxGeometry(uw + 0.14, upperSetH * 0.52, ud + 0.14), blueGlassMat);
+    uBand.position.y = terraceY + upperSetH * 0.56;
+    hi.add(uBand);
+
+    // Sloped architectural hip/ridge roof cap (ExtrudeGeometry gable)
+    const roofS = new THREE.Shape();
+    roofS.moveTo(-ud / 2 - 0.4, 0);
+    roofS.lineTo(ud / 2 + 0.4, 0);
+    roofS.lineTo(0, 2.2);
+    roofS.closePath();
+    const roofG = new THREE.ExtrudeGeometry(roofS, { depth: uw + 0.8, bevelEnabled: false });
+    roofG.rotateY(Math.PI / 2);
+    roofG.translate(-uw / 2 - 0.4, terraceY + upperSetH, 0);
+    const pitched = new THREE.Mesh(roofG, roofMat);
+    pitched.castShadow = true;
+    hi.add(pitched);
   }
+
   lod.addLevel(hi, 0);
 
-  // --- LOD 1: Lightweight distant silhouette (> 310m) ---
+  // LOD 1 (> 340m): Clean architectural mass with dark window band (never blank ugly grey box)
   const lo = new THREE.Group();
-  const simpleBody = new THREE.Mesh(new THREE.BoxGeometry(w, totalH, d), concreteMat);
-  simpleBody.position.y = totalH / 2;
-  simpleBody.castShadow = simpleBody.receiveShadow = true;
-  lo.add(simpleBody);
-  lod.addLevel(lo, 310);
+  const simpleMat = style === 'commercial_terracotta' ? terracottaMat : style === 'corporate_glass' ? blueGlassMat : concreteMat;
+  const loM = new THREE.Mesh(new THREE.BoxGeometry(w, totalH, d), simpleMat);
+  loM.position.y = totalH / 2;
+  loM.receiveShadow = true;
+  lo.add(loM);
+  lod.addLevel(lo, 340);
+
+  // Buildings outside the ±104m shadow frustum do not need to submit shadow-pass draw calls
+  if (Math.hypot(x, z) > 105) {
+    hi.traverse((obj) => { if (obj.isMesh) obj.castShadow = false; });
+  }
 
   lod.position.set(x, 0, z);
+  lod.rotation.y = rotY;
   return lod;
 }
 
 /* ============================================================================
-   7. CURVED GOOSENECK STREETLAMPS, URBAN SIGNAGE, BOLLARDS & ROUNDED CURBS
+   3. Z-FIGHTING-FREE ROAD NETWORK, ROUNDED CURBS, ADA RAMPS & TRAFFIC LIGHTS
    ============================================================================ */
 
-export function createStreetFurnitureFactory(THREE) {
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.34, metalness: 0.72 });
-  const ledMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3c4, emissiveIntensity: 0.35 });
-  const signBlueMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.4, metalness: 0.2 });
-  const signWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
-  const stoneMat = new THREE.MeshStandardMaterial({ color: 0xd4dbe4, roughness: 0.82 });
-  const woodMat = new THREE.MeshStandardMaterial({ color: 0x8b6243, roughness: 0.78 });
-
-  // Tapered Fluted Lamp Pedestal via LatheGeometry
-  const basePts = [
-    new THREE.Vector2(0.22, 0), new THREE.Vector2(0.20, 0.25),
-    new THREE.Vector2(0.14, 0.45), new THREE.Vector2(0.11, 1.1)
-  ];
-  const baseGeo = new THREE.LatheGeometry(basePts, 10);
-
-  // Sweeping Gooseneck Mast via CatmullRomCurve3 + TubeGeometry
-  const lampCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 1.0, 0),
-    new THREE.Vector3(0, 5.4, 0),
-    new THREE.Vector3(0.12, 6.75, 0),
-    new THREE.Vector3(0.75, 7.35, 0),
-    new THREE.Vector3(1.75, 7.22, 0)
-  ]);
-  const mastGeo = new THREE.TubeGeometry(lampCurve, 20, 0.068, 8, false);
-
-  // Sculpted Aerodynamic LED Luminaire Head (ExtrudeGeometry)
-  const headShape = new THREE.Shape();
-  headShape.moveTo(0, 0);
-  headShape.quadraticCurveTo(0.35, 0.14, 0.72, 0.04);
-  headShape.lineTo(0.70, -0.05);
-  headShape.lineTo(0, -0.04);
-  headShape.closePath();
-  const headGeo = new THREE.ExtrudeGeometry(headShape, { depth: 0.28, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.02 });
-  headGeo.translate(1.55, 7.22, -0.14);
-
-  // Architectural Illuminated Bollard via LatheGeometry
-  const bollardPts = [
-    new THREE.Vector2(0.11, 0), new THREE.Vector2(0.095, 0.72),
-    new THREE.Vector2(0.085, 0.85), new THREE.Vector2(0.10, 0.92),
-    new THREE.Vector2(0.0, 0.96)
-  ];
-  const bollardGeo = new THREE.LatheGeometry(bollardPts, 12);
-
-  return {
-    spawnLamp(x, z, rotY = 0) {
-      const g = new THREE.Group();
-      const b = new THREE.Mesh(baseGeo, poleMat);
-      b.castShadow = true;
-      g.add(b);
-      const m = new THREE.Mesh(mastGeo, poleMat);
-      m.castShadow = true;
-      g.add(m);
-      const h = new THREE.Mesh(headGeo, poleMat);
-      h.castShadow = true;
-      g.add(h);
-      const emitter = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.03, 0.20), ledMat);
-      emitter.position.set(1.92, 7.16, 0);
-      g.add(emitter);
-      g.position.set(x, 0, z);
-      g.rotation.y = rotY;
-      return g;
-    },
-
-    spawnCrosswalkSign(x, z, rotY = 0) {
-      const g = new THREE.Group();
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 2.85, 8), poleMat);
-      post.position.y = 1.425;
-      post.castShadow = true;
-      g.add(post);
-      // Chamfered diamond/square plaque via ExtrudeGeometry
-      const s = new THREE.Shape();
-      s.moveTo(-0.34, -0.34); s.lineTo(0.34, -0.34);
-      s.lineTo(0.34, 0.34); s.lineTo(-0.34, 0.34);
-      s.closePath();
-      const board = new THREE.Mesh(
-        new THREE.ExtrudeGeometry(s, { depth: 0.03, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.015 }),
-        signBlueMat
-      );
-      board.position.set(0, 2.55, 0.04);
-      board.castShadow = true;
-      g.add(board);
-      const inner = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.02), signWhiteMat);
-      inner.position.set(0, 2.55, 0.075);
-      g.add(inner);
-      g.position.set(x, 0, z);
-      g.rotation.y = rotY;
-      return g;
-    },
-
-    spawnBollard(x, z) {
-      const m = new THREE.Mesh(bollardGeo, poleMat);
-      m.position.set(x, 0, z);
-      m.castShadow = m.receiveShadow = true;
-      return m;
-    },
-
-    spawnBench(x, z, rotY = 0) {
-      const g = new THREE.Group();
-      for (const bx of [-0.72, 0.72]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.46, 0.56), stoneMat);
-        leg.position.set(bx, 0.23, 0);
-        leg.castShadow = leg.receiveShadow = true;
-        g.add(leg);
-      }
-      // Curved slatted wood seat via ExtrudeGeometry
-      const seatS = new THREE.Shape();
-      seatS.moveTo(-0.28, 0);
-      seatS.quadraticCurveTo(0, 0.05, 0.28, 0);
-      seatS.lineTo(0.28, -0.07);
-      seatS.lineTo(-0.28, -0.07);
-      seatS.closePath();
-      const seatGeo = new THREE.ExtrudeGeometry(seatS, { depth: 2.05, bevelEnabled: true, bevelSize: 0.015, bevelThickness: 0.015 });
-      seatGeo.rotateY(Math.PI / 2);
-      const seat = new THREE.Mesh(seatGeo, woodMat);
-      seat.position.set(-1.02, 0.51, 0);
-      seat.castShadow = seat.receiveShadow = true;
-      g.add(seat);
-      g.position.set(x, 0, z);
-      g.rotation.y = rotY;
-      return g;
-    }
-  };
-}
-
-/**
- * Rounded-corner Urban Block Sidewalk with beveled granite curb (ExtrudeGeometry + quadraticCurveTo)
- * replacing sharp primitive right-angle boxes at the Clinic parcel perimeter!
- */
 export function buildRoundedParcelSidewalk(THREE, { w, d, radius = 4.2, thickness = 0.24, mat }) {
-  const hw = w / 2, hd = d / 2, r = radius;
+  const hw = w * 0.5, hd = d * 0.5, r = Math.min(radius, hw * 0.3, hd * 0.3);
   const s = new THREE.Shape();
   s.moveTo(-hw + r, -hd);
   s.lineTo(hw - r, -hd);
@@ -1352,17 +680,534 @@ export function buildRoundedParcelSidewalk(THREE, { w, d, radius = 4.2, thicknes
   s.quadraticCurveTo(-hw, -hd, -hw + r, -hd);
 
   const geo = new THREE.ExtrudeGeometry(s, {
-    depth: thickness,
-    bevelEnabled: true,
-    bevelSize: 0.14,
-    bevelThickness: 0.08,
-    bevelSegments: 2
+    depth: thickness, curveSegments: 6, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.05, bevelSegments: 1
   });
   geo.rotateX(-Math.PI / 2);
-  // Assign clean world-space UVs for paver texture
-  geo.computeVertexNormals();
-  assignBoxProjectedUVs(THREE, geo, 0.16);
+  assignBoxProjectedUVs(THREE, geo, 0.14);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
   return mesh;
+}
+
+/**
+ * Builds a single coplanar-free road grid (ZERO overlapping boxes at intersections!),
+ * rounded corner sidewalks with accessibility ramps & tactile paving, crosswalks,
+ * gooseneck LED streetlamps, signage, and live controllable traffic lights.
+ */
+export function buildUrbanRoadNetwork(THREE, mats) {
+  const group = new THREE.Group();
+  group.name = 'RoadAndMobilityNetwork';
+
+  const { asphaltMat, sidewalkMat, curbMat, paintMat, darkSteelMat } = mats;
+  const tactileMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.72 });
+  const signBlueMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.38, metalness: 0.18 });
+  const ledMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff5d6, emissiveIntensity: 0.38 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x8b6243, roughness: 0.78 });
+
+  // 1. Seamless Asphalt Road Network Plane at y = -0.10 (ZERO intersection Z-fighting!)
+  // Covers the urban street grid cleanly while sidewalks & outer blocks sit at y = 0.01..0.04 above it.
+  const roadPlane = new THREE.Mesh(new THREE.PlaneGeometry(760, 760), asphaltMat);
+  roadPlane.rotation.x = -Math.PI / 2;
+  roadPlane.position.y = -0.10;
+  roadPlane.receiveShadow = true;
+  group.add(roadPlane);
+
+  // 2. Surrounding Urban Block Sidewalk Islands (elevated cleanly to y = +0.02 with rounded corners!)
+  // East Avenue occupies X in [42.2, 55.8] (center 49.0, width 13.6)
+  // West Avenue occupies X in [-51.7, -40.3] (center -46.0, width 11.4)
+  // South Avenue occupies Z in [52.8, 65.2] (center 59.0, width 12.4)
+  // North Avenue occupies Z in [-61.7, -50.3] (center -56.0, width 11.4)
+  const blockSpecs = [
+    // East outer blocks
+    { x: 166, z: 1,    w: 220, d: 103, r: 5.5 },
+    { x: 166, z: -172, w: 220, d: 220, r: 5.5 },
+    { x: 166, z: 175,  w: 220, d: 220, r: 5.5 },
+    // West outer blocks
+    { x: -162, z: 1,    w: 220, d: 103, r: 5.5 },
+    { x: -162, z: -172, w: 220, d: 220, r: 5.5 },
+    { x: -162, z: 175,  w: 220, d: 220, r: 5.5 },
+    // North & South central blocks (aligned with Clinic parcel X in [-40.3, 42.2])
+    { x: 0.95, z: -172, w: 82.5, d: 220, r: 5.5 },
+    { x: 0.95, z: 175,  w: 82.5, d: 220, r: 5.5 }
+  ];
+  for (const b of blockSpecs) {
+    const island = buildRoundedParcelSidewalk(THREE, { w: b.w, d: b.d, radius: b.r, thickness: 0.14, mat: sidewalkMat });
+    island.position.set(b.x, -0.10, b.z);
+    group.add(island);
+  }
+
+  // Dedicated Perimeter Sidewalk Ring around Clinic Parcel (X in [-40.3, 42.2], Z in [-50.3, 52.8])
+  // Built with a real Shape hole for the interior construction lot so earthworks, turf & plaza are never occluded!
+  {
+    const pw = 82.5, pd = 103.1, hw = pw * 0.5, hd = pd * 0.5, r = 5.5;
+    const s = new THREE.Shape();
+    s.moveTo(-hw + r, -hd); s.lineTo(hw - r, -hd);
+    s.quadraticCurveTo(hw, -hd, hw, -hd + r); s.lineTo(hw, hd - r);
+    s.quadraticCurveTo(hw, hd, hw - r, hd); s.lineTo(-hw + r, hd);
+    s.quadraticCurveTo(-hw, hd, -hw, hd - r); s.lineTo(-hw, -hd + r);
+    s.quadraticCurveTo(-hw, -hd, -hw + r, -hd);
+
+    const iw = 37.8, id = 48.0; // Interior lot opening matching hoarding/parcel bounds
+    const hole = new THREE.Path();
+    hole.moveTo(-iw, -id); hole.lineTo(iw, -id);
+    hole.lineTo(iw, id); hole.lineTo(-iw, id);
+    hole.closePath();
+    s.holes.push(hole);
+
+    const walkGeo = new THREE.ExtrudeGeometry(s, {
+      depth: 0.14, curveSegments: 6, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.04, bevelSegments: 1
+    });
+    walkGeo.rotateX(-Math.PI / 2);
+    assignBoxProjectedUVs(THREE, walkGeo, 0.14);
+    const parcelWalk = new THREE.Mesh(walkGeo, sidewalkMat);
+    parcelWalk.position.set(0.95, -0.10, 1.25);
+    parcelWalk.receiveShadow = true;
+    group.add(parcelWalk);
+  }
+
+  // 3. ADA Accessibility Curb Ramps + Yellow Tactile Paving at Pedestrian Crosswalks
+  const rampCoords = [
+    [41.6, 48.0, Math.PI / 2], [56.4, 48.0, -Math.PI / 2],
+    [41.6, -3.0, Math.PI / 2], [56.4, -3.0, -Math.PI / 2],
+    [38.0, 52.2, 0], [38.0, 65.8, Math.PI]
+  ];
+  const rampGeo = new THREE.BoxGeometry(2.6, 0.04, 1.3);
+  const tactileGeo = new THREE.BoxGeometry(2.4, 0.02, 0.42);
+  for (const [rx, rz, rot] of rampCoords) {
+    const rg = new THREE.Group();
+    rg.position.set(rx, 0.01, rz);
+    rg.rotation.y = rot;
+    const rMesh = new THREE.Mesh(rampGeo, curbMat);
+    rMesh.rotation.x = 0.09;
+    rMesh.receiveShadow = true;
+    rg.add(rMesh);
+    const tac = new THREE.Mesh(tactileGeo, tactileMat);
+    tac.position.set(0, 0.05, -0.68);
+    rg.add(tac);
+    group.add(rg);
+  }
+
+  // 4. Instanced Road Markings (Lane Dashes, Stop Lines, Zebra Crosswalks — elevated +0.025m above road, ZERO Z-fighting)
+  const stripeTransforms = [];
+  const stripeY = -0.075;
+  for (let z = -220; z <= 220; z += 9) {
+    if (Math.abs(z - 59) < 15 || Math.abs(z + 56) < 13 || Math.abs(z + 3) < 6) continue;
+    stripeTransforms.push([49.0, stripeY, z, 0.22, 0.02, 3.8]);
+    stripeTransforms.push([-46.0, stripeY, z, 0.22, 0.02, 3.8]);
+  }
+  for (let x = -220; x <= 220; x += 9) {
+    if (Math.abs(x - 49) < 15 || Math.abs(x + 46) < 13) continue;
+    stripeTransforms.push([x, stripeY, 59.0, 3.8, 0.02, 0.22]);
+    stripeTransforms.push([x, stripeY, -56.0, 3.8, 0.02, 0.22]);
+  }
+  // Zebra crosswalks & stop lines
+  for (let i = -4; i <= 4; i++) {
+    stripeTransforms.push([49.0 + i * 1.18, stripeY, 48.0, 0.56, 0.02, 3.6]);
+    stripeTransforms.push([49.0 + i * 1.18, stripeY, -3.0, 0.56, 0.02, 3.6]);
+    stripeTransforms.push([38.0, stripeY, 59.0 + i * 1.18, 3.6, 0.02, 0.56]);
+    stripeTransforms.push([60.0, stripeY, 59.0 + i * 1.18, 3.6, 0.02, 0.56]);
+  }
+  // Vehicle retention stop bars before traffic light intersection (49, 59)
+  stripeTransforms.push([45.6, stripeY, 44.8, 5.6, 0.02, 0.48]);
+  stripeTransforms.push([52.4, stripeY, 70.8, 5.6, 0.02, 0.48]);
+  stripeTransforms.push([34.8, stripeY, 62.2, 0.48, 0.02, 5.2]);
+  stripeTransforms.push([62.8, stripeY, 55.8, 0.48, 0.02, 5.2]);
+
+  const stripeInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), paintMat, stripeTransforms.length);
+  stripeInst.receiveShadow = true;
+  const dummy = new THREE.Object3D();
+  stripeTransforms.forEach(([x, y, z, sx, sy, sz], i) => {
+    dummy.position.set(x, y, z);
+    dummy.scale.set(sx, sy, sz);
+    dummy.updateMatrix();
+    stripeInst.setMatrixAt(i, dummy.matrix);
+  });
+  group.add(stripeInst);
+
+  // 5. Controllable Intersection Traffic Lights (Semáforos com Pórtico Curvo)
+  const tlControllers = [];
+  const tlCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(0, 5.1, 0),
+    new THREE.Vector3(0.45, 5.75, 0),
+    new THREE.Vector3(3.4, 5.75, 0)
+  ]);
+  const tlMastGeo = new THREE.TubeGeometry(tlCurve, 18, 0.095, 8, false);
+  const lensGeo = new THREE.CircleGeometry(0.11, 12);
+
+  function spawnTrafficLight(x, z, rotY, axis) {
+    const tl = new THREE.Group();
+    tl.position.set(x, 0.04, z);
+    tl.rotation.y = rotY;
+    const mast = new THREE.Mesh(tlMastGeo, darkSteelMat);
+    mast.castShadow = true;
+    tl.add(mast);
+
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.36, 1.02, 0.32), darkSteelMat);
+    housing.position.set(2.8, 5.45, 0);
+    housing.castShadow = true;
+    tl.add(housing);
+
+    const redMat = new THREE.MeshBasicMaterial({ color: 0x3b0a0a });
+    const ambMat = new THREE.MeshBasicMaterial({ color: 0x3b2c0a });
+    const grnMat = new THREE.MeshBasicMaterial({ color: 0x0a3b1c });
+    const redL = new THREE.Mesh(lensGeo, redMat); redL.position.set(2.8, 5.75, 0.17);
+    const ambL = new THREE.Mesh(lensGeo, ambMat); ambL.position.set(2.8, 5.45, 0.17);
+    const grnL = new THREE.Mesh(lensGeo, grnMat); grnL.position.set(2.8, 5.15, 0.17);
+    tl.add(redL, ambL, grnL);
+    group.add(tl);
+    tlControllers.push({ axis, redMat, ambMat, grnMat });
+  }
+
+  // Place 4 synchronized traffic light gantries at main intersection (49, 59)
+  spawnTrafficLight(41.5, 51.6, 0, 'NS');
+  spawnTrafficLight(56.5, 66.4, Math.PI, 'NS');
+  spawnTrafficLight(41.5, 66.4, -Math.PI / 2, 'EW');
+  spawnTrafficLight(56.5, 51.6, Math.PI / 2, 'EW');
+
+  function setTrafficSignals(nsState, ewState) {
+    for (const c of tlControllers) {
+      const st = c.axis === 'NS' ? nsState : ewState;
+      c.redMat.color.setHex(st === 'red' ? 0xef4444 : 0x2b1212);
+      c.ambMat.color.setHex(st === 'amber' ? 0xfacc15 : 0x2b2410);
+      c.grnMat.color.setHex(st === 'green' ? 0x22c55e : 0x0e2b18);
+    }
+  }
+  setTrafficSignals('green', 'red');
+
+  // 6. Curved Gooseneck LED Streetlamps, Signage, Benches & Bollards
+  const lampBaseGeo = new THREE.LatheGeometry([
+    new THREE.Vector2(0.22, 0), new THREE.Vector2(0.19, 0.28),
+    new THREE.Vector2(0.13, 0.55), new THREE.Vector2(0.10, 1.15)
+  ], 10);
+  const lampCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 1.0, 0), new THREE.Vector3(0, 5.6, 0),
+    new THREE.Vector3(0.15, 6.9, 0), new THREE.Vector3(0.85, 7.45, 0), new THREE.Vector3(1.85, 7.32, 0)
+  ]);
+  const lampMastGeo = new THREE.TubeGeometry(lampCurve, 18, 0.068, 8, false);
+  const headS = new THREE.Shape();
+  headS.moveTo(0, 0); headS.quadraticCurveTo(0.36, 0.14, 0.74, 0.04); headS.lineTo(0.72, -0.05); headS.lineTo(0, -0.04); headS.closePath();
+  const lampHeadGeo = new THREE.ExtrudeGeometry(headS, { depth: 0.28, bevelEnabled: false });
+  lampHeadGeo.translate(1.65, 7.32, -0.14);
+
+  function spawnLamp(x, z, rotY) {
+    const g = new THREE.Group();
+    g.position.set(x, 0.04, z);
+    g.rotation.y = rotY;
+    const b = new THREE.Mesh(lampBaseGeo, darkSteelMat); b.castShadow = true;
+    const m = new THREE.Mesh(lampMastGeo, darkSteelMat); m.castShadow = true;
+    const h = new THREE.Mesh(lampHeadGeo, darkSteelMat);
+    const l = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.04, 0.20), ledMat);
+    l.position.set(2.02, 7.26, 0);
+    g.add(b, m, h, l);
+    group.add(g);
+  }
+  [-34, -14, 14, 34].forEach((z) => spawnLamp(41.5, z, 0));
+  [-24, 4, 28].forEach((x) => spawnLamp(x, 51.8, -Math.PI / 2));
+
+  // Crosswalk signage
+  function spawnCrosswalkSign(x, z, rotY) {
+    const g = new THREE.Group();
+    g.position.set(x, 0.04, z);
+    g.rotation.y = rotY;
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.75, 8), darkSteelMat);
+    p.position.y = 1.38; p.castShadow = true;
+    const board = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.58, 0.05), signBlueMat);
+    board.position.set(0, 2.65, 0.03);
+    const inner = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.36, 0.06), paintMat);
+    inner.position.set(0, 2.65, 0.03); inner.rotation.z = Math.PI / 4;
+    g.add(p, board, inner);
+    group.add(g);
+  }
+  spawnCrosswalkSign(41.5, 1.8, Math.PI / 2);
+  spawnCrosswalkSign(56.4, -7.8, -Math.PI / 2);
+  spawnCrosswalkSign(41.5, 44.5, Math.PI / 2);
+
+  // Reusable plaza furniture factory (benches & illuminated bollards)
+  const bollardGeo = new THREE.LatheGeometry([
+    new THREE.Vector2(0.11, 0), new THREE.Vector2(0.095, 0.72),
+    new THREE.Vector2(0.085, 0.85), new THREE.Vector2(0.10, 0.92), new THREE.Vector2(0.0, 0.96)
+  ], 12);
+
+  const furniture = {
+    spawnBollard(x, z) {
+      const g = new THREE.Group();
+      g.position.set(x, 0.04, z);
+      const b = new THREE.Mesh(bollardGeo, darkSteelMat); b.castShadow = true;
+      const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.092, 0.10, 12), ledMat);
+      ring.position.y = 0.78;
+      g.add(b, ring);
+      return g;
+    },
+    spawnBench(x, z, rotY = 0) {
+      const g = new THREE.Group();
+      g.position.set(x, 0.04, z);
+      g.rotation.y = rotY;
+      for (const lx of [-0.72, 0.72]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.44, 0.48), curbMat);
+        leg.position.set(lx, 0.22, 0); leg.castShadow = true;
+        g.add(leg);
+      }
+      for (const sz of [-0.15, 0, 0.15]) {
+        const slat = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.055, 0.11), woodMat);
+        slat.position.set(0, 0.47, sz); slat.castShadow = true;
+        g.add(slat);
+      }
+      return g;
+    }
+  };
+
+  return { group, setTrafficSignals, furniture };
+}
+
+/* ============================================================================
+   4. MULTI-SPECIES BOTANICAL VEGETATION (Broadleaf, Palm, Shrubs & Subtle Wind)
+   ============================================================================ */
+
+function buildTaperedBranchGeo(THREE, points, rStart, rEnd, tubularSegs = 8, radialSegs = 6) {
+  const curve = new THREE.CatmullRomCurve3(points);
+  const frames = curve.computeFrenetFrames(tubularSegs, false);
+  const verts = [], norms = [], idxs = [];
+  for (let i = 0; i <= tubularSegs; i++) {
+    const t = i / tubularSegs;
+    const center = curve.getPointAt(t);
+    const r = rStart + (rEnd - rStart) * t;
+    const N = frames.normals[i], B = frames.binormals[i];
+    for (let j = 0; j <= radialSegs; j++) {
+      const a = (j / radialSegs) * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const nx = ca * N.x + sa * B.x, ny = ca * N.y + sa * B.y, nz = ca * N.z + sa * B.z;
+      verts.push(center.x + r * nx, center.y + r * ny, center.z + r * nz);
+      norms.push(nx, ny, nz);
+    }
+  }
+  const stride = radialSegs + 1;
+  for (let i = 0; i < tubularSegs; i++) {
+    for (let j = 0; j < radialSegs; j++) {
+      const a = i * stride + j, b = (i + 1) * stride + j;
+      const c = (i + 1) * stride + (j + 1), d = i * stride + (j + 1);
+      idxs.push(a, b, d, b, c, d);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(norms, 3));
+  geo.setIndex(idxs);
+  return geo;
+}
+
+function createOrganicFoliageGeo(THREE, innerHex, outerHex, seedVal = 7) {
+  let s = seedVal;
+  const rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+  const base = new THREE.IcosahedronGeometry(1.0, 2);
+  const pos = base.getAttribute('position');
+  const colors = new Float32Array(pos.count * 3);
+  const cInner = new THREE.Color(innerHex);
+  const cOuter = new THREE.Color(outerHex);
+  const tmp = new THREE.Color();
+
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const lobe = 1.0 + 0.22 * Math.sin(x * 3.6 + y * 2.4) + 0.16 * Math.cos(z * 4.1 - y * 2.9) + 0.08 * (rnd() - 0.5);
+    const nx = x * lobe * 1.18, ny = y * lobe * 0.78, nz = z * lobe * 1.18;
+    pos.setXYZ(i, nx, ny, nz);
+    const sunBias = Math.max(0, Math.min(1, (ny + 0.75) / 1.55)) * 0.65 + (lobe - 0.75) * 0.55;
+    tmp.copy(cInner).lerp(cOuter, Math.max(0, Math.min(1, sunBias)));
+    colors[i * 3] = tmp.r; colors[i * 3 + 1] = tmp.g; colors[i * 3 + 2] = tmp.b;
+  }
+  base.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  base.computeVertexNormals();
+  return base;
+}
+
+export function createVegetationFactory(THREE, maxAniso = 4) {
+  const barkPbr = createSmoothPbrSurfaceSet(THREE, {
+    baseHex: 0x624c3d, variance: 10, roughBase: 0.94, normalStrength: 0.85, size: 128, repeat: 3, anisotropy: maxAniso, seed: 88
+  });
+  const barkMat = new THREE.MeshStandardMaterial({
+    map: barkPbr.map, normalMap: barkPbr.normalMap, roughnessMap: barkPbr.roughnessMap, roughness: 0.94
+  });
+  const leafMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.80, metalness: 0.01 });
+  const palmLeafMat = new THREE.MeshStandardMaterial({ color: 0x4f7f40, roughness: 0.74, metalness: 0.02, side: THREE.DoubleSide });
+  const planterStoneMat = new THREE.MeshStandardMaterial({ color: 0xd5dce5, roughness: 0.84 });
+  const mulchMat = new THREE.MeshStandardMaterial({ color: 0x5c4738, roughness: 0.96 });
+
+  const greenClusterA = createOrganicFoliageGeo(THREE, 0x386132, 0x77ae59, 17);
+  const greenClusterB = createOrganicFoliageGeo(THREE, 0x456b38, 0x84b560, 43);
+  const oliveCluster = createOrganicFoliageGeo(THREE, 0x445e36, 0x7d9957, 79);
+  const ipeCluster = createOrganicFoliageGeo(THREE, 0xb88918, 0xf2c94c, 113); // Iconic Brasília Ipê-amarelo accent
+
+  // Broadleaf bifurcated spline trunk + 4 branches
+  const broadleafTrunkGeo = mergeBasicGeometries(THREE, [
+    buildTaperedBranchGeo(THREE, [
+      new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.08, 1.4, -0.05),
+      new THREE.Vector3(-0.04, 2.9, 0.06), new THREE.Vector3(0.02, 4.1, 0)
+    ], 0.28, 0.11, 8, 7),
+    buildTaperedBranchGeo(THREE, [
+      new THREE.Vector3(-0.02, 2.5, 0.04), new THREE.Vector3(0.75, 3.4, 0.45), new THREE.Vector3(1.45, 4.15, 0.82)
+    ], 0.13, 0.05, 6, 5),
+    buildTaperedBranchGeo(THREE, [
+      new THREE.Vector3(0.02, 2.7, -0.02), new THREE.Vector3(-0.82, 3.55, 0.35), new THREE.Vector3(-1.38, 4.25, 0.65)
+    ], 0.12, 0.045, 6, 5),
+    buildTaperedBranchGeo(THREE, [
+      new THREE.Vector3(0.0, 2.65, -0.04), new THREE.Vector3(0.35, 3.6, -0.88), new THREE.Vector3(0.65, 4.35, -1.42)
+    ], 0.12, 0.045, 6, 5),
+    buildTaperedBranchGeo(THREE, [
+      new THREE.Vector3(-0.03, 2.9, 0.0), new THREE.Vector3(-0.62, 3.75, -0.78), new THREE.Vector3(-1.05, 4.5, -1.25)
+    ], 0.11, 0.04, 6, 5)
+  ]);
+
+  // Palm curved trunk & arched parametric frond (ExtrudeGeometry along curved arch)
+  const palmTrunkGeo = buildTaperedBranchGeo(THREE, [
+    new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.18, 2.8, 0.08),
+    new THREE.Vector3(0.28, 5.6, -0.05), new THREE.Vector3(0.15, 7.6, 0.0)
+  ], 0.26, 0.13, 12, 8);
+  const frondS = new THREE.Shape();
+  frondS.moveTo(0, 0);
+  frondS.quadraticCurveTo(1.25, 0.72, 2.65, 0.12);
+  frondS.quadraticCurveTo(3.15, -0.22, 3.35, -0.78);
+  frondS.quadraticCurveTo(2.45, -0.18, 1.25, 0.28);
+  frondS.lineTo(0, -0.08);
+  frondS.closePath();
+  const palmFrondGeo = new THREE.ExtrudeGeometry(frondS, { depth: 0.04, bevelEnabled: false });
+  palmFrondGeo.translate(0, 0, -0.02);
+
+  // Merge 9 arched palm fronds into 1 shared BufferGeometry (9 draw calls -> 1 draw call per palm!)
+  const palmFrondParts = [];
+  const _m4 = new THREE.Matrix4();
+  const _q = new THREE.Quaternion();
+  const _e = new THREE.Euler();
+  const _pos = new THREE.Vector3();
+  const _scl = new THREE.Vector3();
+  for (let f = 0; f < 9; f++) {
+    const fg = palmFrondGeo.clone();
+    const a = (f / 9) * Math.PI * 2;
+    _e.set(0, a, f % 2 === 0 ? 0.12 : -0.14);
+    _q.setFromEuler(_e);
+    _pos.set(0, 0, 0);
+    _scl.set(0.95 + (f % 3) * 0.1, 1, 1.35);
+    _m4.compose(_pos, _q, _scl);
+    fg.applyMatrix4(_m4);
+    palmFrondParts.push(fg);
+  }
+  palmFrondGeo.dispose();
+  const mergedPalmCrownGeo = mergeBasicGeometries(THREE, palmFrondParts);
+
+  // Merge 6 organic foliage clusters into 1 vertex-colored BufferGeometry per species (-110 draw calls!)
+  function buildMergedCanopy(geo1, geo2) {
+    const boughs = [
+      [0.0,  5.0,  0.0,  1.65, geo1, 0.2],
+      [1.35, 4.25, 0.75, 1.25, geo2, 1.5],
+      [-1.3, 4.35, 0.6,  1.28, geo1, 2.8],
+      [0.65, 4.4, -1.35, 1.22, geo2, 4.1],
+      [-1.0, 4.55,-1.15, 1.18, geo1, 5.2],
+      [0.25, 5.65,-0.25, 1.15, geo2, 0.9]
+    ];
+    const parts = boughs.map(([bx, by, bz, bs, geo, rotY]) => {
+      const cg = geo.clone();
+      _e.set(0, rotY, 0);
+      _q.setFromEuler(_e);
+      _pos.set(bx, by, bz);
+      _scl.setScalar(bs);
+      _m4.compose(_pos, _q, _scl);
+      cg.applyMatrix4(_m4);
+      return cg;
+    });
+    return mergeBasicGeometries(THREE, parts);
+  }
+
+  const canopyBySpecies = {
+    broadleaf: buildMergedCanopy(greenClusterA, greenClusterB),
+    olive: buildMergedCanopy(oliveCluster, greenClusterB),
+    ipe: buildMergedCanopy(ipeCluster, ipeCluster)
+  };
+
+  const swayNodes = [];
+
+  function spawnTree(x, z, { species = 'broadleaf', scale = 1.0, variant = 0 } = {}) {
+    const lod = new THREE.LOD();
+
+    if (species === 'palm') {
+      const hi = new THREE.Group();
+      const trunk = new THREE.Mesh(palmTrunkGeo, barkMat);
+      trunk.castShadow = trunk.receiveShadow = true;
+      hi.add(trunk);
+
+      const crown = new THREE.Mesh(mergedPalmCrownGeo, palmLeafMat);
+      crown.position.set(0.15, 7.55, 0);
+      crown.castShadow = true;
+      hi.add(crown);
+      swayNodes.push({ obj: crown, phase: variant * 1.7 + x * 0.1, amp: 0.016 });
+      lod.addLevel(hi, 0);
+
+      const lo = new THREE.Group();
+      lo.add(new THREE.Mesh(palmTrunkGeo, barkMat));
+      const cLo = new THREE.Mesh(greenClusterA, leafMat);
+      cLo.position.set(0.15, 7.6, 0);
+      cLo.scale.set(2.1, 0.9, 2.1);
+      lo.add(cLo);
+      lod.addLevel(lo, 190);
+    } else {
+      const hi = new THREE.Group();
+      const trunk = new THREE.Mesh(broadleafTrunkGeo, barkMat);
+      trunk.castShadow = trunk.receiveShadow = true;
+      hi.add(trunk);
+
+      const canopyGeo = canopyBySpecies[species] || canopyBySpecies.broadleaf;
+      const canopy = new THREE.Mesh(canopyGeo, leafMat);
+      canopy.castShadow = canopy.receiveShadow = true;
+      hi.add(canopy);
+      swayNodes.push({ obj: canopy, phase: variant * 1.3 + z * 0.08, amp: 0.010 });
+      lod.addLevel(hi, 0);
+
+      const lo = new THREE.Group();
+      lo.add(new THREE.Mesh(broadleafTrunkGeo, barkMat));
+      const geo1 = species === 'ipe' ? ipeCluster : species === 'olive' ? oliveCluster : greenClusterA;
+      const cMain = new THREE.Mesh(geo1, leafMat);
+      cMain.position.set(0, 4.8, 0);
+      cMain.scale.setScalar(2.25);
+      lo.add(cMain);
+      lod.addLevel(lo, 190);
+    }
+
+    lod.position.set(x, 0.04, z);
+    lod.rotation.y = (variant * 1.17) % (Math.PI * 2);
+    lod.scale.setScalar(scale);
+    return lod;
+  }
+
+  function spawnPlanterBed(x, z, w, d) {
+    const g = new THREE.Group();
+    g.position.set(x, 0.04, z);
+    const rim = new THREE.Mesh(new THREE.BoxGeometry(w, 0.36, d), planterStoneMat);
+    rim.position.y = 0.18;
+    rim.castShadow = rim.receiveShadow = true;
+    g.add(rim);
+    const soil = new THREE.Mesh(new THREE.BoxGeometry(w - 0.32, 0.38, d - 0.32), mulchMat);
+    soil.position.y = 0.20;
+    g.add(soil);
+
+    const shrubCount = Math.max(2, Math.round(Math.max(w, d) / 1.55));
+    for (let i = 0; i < shrubCount; i++) {
+      const t = shrubCount === 1 ? 0 : -0.4 + (i / (shrubCount - 1)) * 0.8;
+      const sx = w >= d ? t * w : 0;
+      const sz = d > w ? t * d : 0;
+      const bush = new THREE.Mesh(i % 2 === 0 ? greenClusterB : oliveCluster, leafMat);
+      bush.position.set(sx, 0.56, sz);
+      bush.scale.set(0.55 + (i % 2) * 0.12, 0.45, 0.55 + (i % 3) * 0.08);
+      bush.castShadow = bush.receiveShadow = true;
+      g.add(bush);
+    }
+    return g;
+  }
+
+  function updateWind(simTime, reducedMotion) {
+    if (reducedMotion) return;
+    for (const node of swayNodes) {
+      node.obj.rotation.z = Math.sin(simTime * 1.25 + node.phase) * node.amp;
+      node.obj.rotation.x = Math.cos(simTime * 0.92 + node.phase * 1.3) * node.amp * 0.65;
+    }
+  }
+
+  return { spawnTree, spawnPlanterBed, updateWind };
 }
