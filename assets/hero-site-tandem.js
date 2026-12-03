@@ -253,21 +253,99 @@ export function buildTandemConstructionSite(THREE, mats, edgeMaterial, { useReal
     applyTandemEdges(THREE, pavilion, { thresholdAngle: 28, edgeMaterial });
     auditEntities.push({ id: 'SiteWarehousePavilion', category: 'facility', obj: pavilion });
   } else {
-    // Clean concrete utility foundation slabs under the real CC0 GLB cabins, containers & generator (Y top = 0.08)
+    // Concrete utility foundation slabs under real GLB cabins, containers, toilets & generator (InstancedMesh = 1 draw call!)
     const slabs = [
-      [10.5, 44.6, 7.2, 3.6],
-      [20.5, 44.6, 7.2, 3.6],
+      [ 10.5, 44.6, 7.2, 3.6],
+      [ 20.5, 44.6, 7.2, 3.6],
       [-24.6, 44.6, 9.6, 3.4],
       [-14.6, 44.6, 6.2, 2.2],
-      [28.5, 44.6, 2.2, 1.8]
+      [ 28.5, 44.6, 2.2, 1.8],
+      // Laydown bay concrete staging pads (Bay B & Bay C) for neat site organization (topY = +0.06)
+      [  8.6, 34.0, 9.6, 4.4],
+      [ 20.0, 34.0, 8.6, 4.2]
     ];
-    for (const [sx, sz, sw, sd] of slabs) {
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(sw, 0.08, sd), concreteMat);
-      slab.position.set(sx, 0.04, sz);
-      slab.receiveShadow = true;
-      slab.userData.noTandemEdges = true;
-      mobGroup.add(slab);
+    const dObj = new THREE.Object3D();
+    const slabInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.08, 1), concreteMat, slabs.length);
+    slabInst.receiveShadow = true;
+    slabInst.userData.noTandemEdges = true;
+    slabs.forEach(([sx, sz, sw, sd], i) => {
+      dObj.position.set(sx, 0.04, sz);
+      dObj.rotation.set(0, 0, 0);
+      dObj.scale.set(sw, 1, sd);
+      dObj.updateMatrix();
+      slabInst.setMatrixAt(i, dObj.matrix);
+    });
+    mobGroup.add(slabInst);
+
+    // Marco 08: Segregated Worker Pedestrian Walkway (Z04 South Strip Z = 40.2) + Safety Yellow Striping
+    const safetyYellowMat = new THREE.MeshStandardMaterial({ color: 0xdba31c, roughness: 0.70, metalness: 0.06 });
+    const walkwayMat = new THREE.MeshStandardMaterial({ color: 0x626e7d, roughness: 0.88, metalness: 0.04 });
+    const walkwaySlab = new THREE.Mesh(new THREE.BoxGeometry(62.0, 0.05, 1.85), walkwayMat);
+    walkwaySlab.position.set(1.5, 0.035, 40.3); // topY = +0.06 cleanly above earthwork +0.015!
+    walkwaySlab.receiveShadow = true;
+    walkwaySlab.userData.noTandemEdges = true;
+    mobGroup.add(walkwaySlab);
+
+    // Safety stripes flanking worker walkway + East Gate logistics corridor (1 InstancedMesh!)
+    const stripeSpecs = [
+      [1.5,  0.068, 39.42, 61.6, 0.016, 0.10],
+      [1.5,  0.068, 41.18, 61.6, 0.016, 0.10],
+      [8.6,  0.085, 31.85,  9.4, 0.014, 0.09],
+      [8.6,  0.085, 36.15,  9.4, 0.014, 0.09],
+      [20.0, 0.085, 31.95,  8.4, 0.014, 0.09],
+      [20.0, 0.085, 36.05,  8.4, 0.014, 0.09]
+    ];
+    const sStripeInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), safetyYellowMat, stripeSpecs.length);
+    sStripeInst.userData.noTandemEdges = true;
+    stripeSpecs.forEach(([x, y, z, sx, sy, sz], i) => {
+      dObj.position.set(x, y, z);
+      dObj.rotation.set(0, 0, 0);
+      dObj.scale.set(sx, sy, sz);
+      dObj.updateMatrix();
+      sStripeInst.setMatrixAt(i, dObj.matrix);
+    });
+    mobGroup.add(sStripeInst);
+
+    // Instanced Safety Cones / Delineators along worker walkway & material bays (strictly outside machine envelopes!)
+    const coneCoords = [
+      [-26, 39.2], [-18, 39.2], [-10, 39.2], [2, 39.2], [10, 39.2], [18, 39.2], [26, 39.2],
+      [28.5, 29.5], [35.5, 29.5], [28.5, 36.8], [35.5, 36.8]
+    ];
+    const coneGeo = new THREE.ConeGeometry(0.18, 0.68, 8);
+    coneGeo.translate(0, 0.34, 0);
+    const coneMat = new THREE.MeshStandardMaterial({ color: 0xd96b27, roughness: 0.56, metalness: 0.05 });
+    const coneInst = new THREE.InstancedMesh(coneGeo, coneMat, coneCoords.length);
+    coneInst.castShadow = true;
+    coneCoords.forEach(([cx, cz], i) => {
+      dObj.position.set(cx, 0.02, cz);
+      dObj.rotation.set(0, 0, 0);
+      dObj.scale.set(1, 1, 1);
+      dObj.updateMatrix();
+      coneInst.setMatrixAt(i, dObj.matrix);
+    });
+    mobGroup.add(coneInst);
+
+    // Technical Jobsite Project Signboard mounted inside East Gate perimeter (neutral Tandem aesthetic)
+    const signBoard = new THREE.Group();
+    signBoard.name = 'SiteEngineeringSignboard';
+    signBoard.position.set(36.2, 0.0, 26.2);
+    signBoard.rotation.y = Math.PI * 0.5;
+    for (const px of [-1.2, 1.2]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 2.7, 8), postSteelMat);
+      post.position.set(px, 1.35, 0);
+      post.castShadow = true;
+      signBoard.add(post);
     }
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.45, 0.08), panelMat);
+    panel.position.set(0, 2.0, 0);
+    panel.castShadow = true;
+    signBoard.add(panel);
+    const headerBar = new THREE.Mesh(new THREE.BoxGeometry(2.82, 0.24, 0.09), postSteelMat);
+    headerBar.position.set(0, 2.61, 0);
+    signBoard.add(headerBar);
+    mobGroup.add(signBoard);
+    applyTandemEdges(THREE, signBoard, { thresholdAngle: 30, edgeMaterial });
+    auditEntities.push({ id: 'SiteEngineeringSignboard', category: 'facility', obj: signBoard, expectedGroundY: 0.0 });
   }
 
   /* --- C. Phase-Segmented Non-Overlapping Material Laydown Bays (Z05) --- */

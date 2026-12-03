@@ -176,19 +176,24 @@ export function createSmoothPbrSurfaceSet(THREE, {
     }
   }
 
-  // Optional soft beveled paver/concrete architectural joint grooves (anti-aliased width)
+  // Crisp architectural concrete slab / paver expansion joints with subtle slab-to-slab tonal differentiation
   if (gridCells > 0) {
     const step = size / gridCells;
-    const grooveW = Math.max(2.5, size / 72);
+    const grooveW = Math.max(2.2, size / 68);
     for (let y = 0; y < size; y++) {
+      const cy = Math.floor(y / step);
       const gy = Math.min(y % step, step - (y % step));
       for (let x = 0; x < size; x++) {
+        const cx = Math.floor(x / step);
         const gx = Math.min(x % step, step - (x % step));
+        const slabShift = (((cx * 73 + cy * 151 + seed) % 11) - 5) * 0.018;
+        let hVal = heights[y * size + x] + slabShift;
         const edgeDist = Math.min(gx, gy);
         if (edgeDist < grooveW) {
           const f = edgeDist / grooveW;
-          heights[y * size + x] *= 0.62 + 0.38 * (f * f * (3 - 2 * f));
+          hVal *= 0.28 + 0.72 * (f * f * (3 - 2 * f));
         }
+        heights[y * size + x] = Math.max(0.02, Math.min(0.98, hVal));
       }
     }
   }
@@ -210,7 +215,8 @@ export function createSmoothPbrSurfaceSet(THREE, {
 
   for (let i = 0; i < heights.length; i++) {
     const hv = heights[i];
-    const delta = Math.round((hv - 0.5) * variance * 2);
+    const jointDarken = gridCells > 0 && hv < 0.36 ? Math.round((hv - 0.36) * 85) : 0;
+    const delta = Math.round((hv - 0.5) * variance * 2) + jointDarken;
     const k = i * 4;
     albIm.data[k] = Math.max(0, Math.min(255, r0 + delta));
     albIm.data[k + 1] = Math.max(0, Math.min(255, g0 + delta));
@@ -765,29 +771,100 @@ export function buildUrbanRoadNetwork(THREE, mats, { includeProceduralSignals = 
     group.add(parcelWalk);
   }
 
-  // 3. ADA Accessibility Curb Ramps + Yellow Tactile Paving at Pedestrian Crosswalks
-  const rampCoords = [
-    [41.6, 48.0, Math.PI / 2], [56.4, 48.0, -Math.PI / 2],
-    [41.6, -3.0, Math.PI / 2], [56.4, -3.0, -Math.PI / 2],
-    [38.0, 52.2, 0], [38.0, 65.8, Math.PI]
-  ];
-  const rampGeo = new THREE.BoxGeometry(2.6, 0.04, 1.3);
-  const tactileGeo = new THREE.BoxGeometry(2.4, 0.02, 0.42);
-  for (const [rx, rz, rot] of rampCoords) {
-    const rg = new THREE.Group();
-    rg.position.set(rx, 0.01, rz);
-    rg.rotation.y = rot;
-    const rMesh = new THREE.Mesh(rampGeo, curbMat);
-    rMesh.rotation.x = 0.09;
-    rMesh.receiveShadow = true;
-    rg.add(rMesh);
-    const tac = new THREE.Mesh(tactileGeo, tactileMat);
-    tac.position.set(0, 0.05, -0.68);
-    rg.add(tac);
-    group.add(rg);
-  }
+  // 3. Instanced Granite Curbs, Concrete Gutters & Cast-Iron Storm Drain Inlets (Marco 08 Urban Infrastructure!)
+  const gutterMat = new THREE.MeshStandardMaterial({ color: 0x86909d, roughness: 0.88, metalness: 0.04 });
+  const grateMat  = new THREE.MeshStandardMaterial({ color: 0x2f3947, roughness: 0.58, metalness: 0.62 });
+  const dummy = new THREE.Object3D();
 
-  // 4. Instanced Road Markings (Lane Dashes, Stop Lines, Zebra Crosswalks — elevated +0.025m above road, ZERO Z-fighting)
+  // Defined granite curb borders & recessed drainage gutters framing all 4 Clinic-block street frontages
+  const curbRuns = [
+    // [cx, cz, sx, sz] — parcel outer curb lines (topY = +0.065, distinct granite tone vs lighter concrete sidewalk)
+    [ 42.10,   1.25, 0.24, 92.0], // East parcel curb (along East Ave)
+    [-40.20,   1.25, 0.24, 92.0], // West parcel curb (along West Ave)
+    [  0.95,  52.70, 71.5, 0.24], // South parcel curb (along South Ave)
+    [  0.95, -50.20, 71.5, 0.24], // North parcel curb (along North Ave)
+    // Opposite outer avenue curbs framing the urban street corridor cleanly
+    [ 55.90,   1.25, 0.24, 92.0], // East Ave opposite curb
+    [-51.80,   1.25, 0.24, 92.0], // West Ave opposite curb
+    [  0.95,  65.30, 71.5, 0.24], // South Ave opposite curb
+    [  0.95, -61.80, 71.5, 0.24]  // North Ave opposite curb
+  ];
+  const curbInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.16, 1), curbMat, curbRuns.length);
+  curbInst.receiveShadow = true;
+  curbRuns.forEach(([cx, cz, sx, sz], i) => {
+    dummy.position.set(cx, -0.015, cz);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(sx, 1, sz);
+    dummy.updateMatrix();
+    curbInst.setMatrixAt(i, dummy.matrix);
+  });
+  group.add(curbInst);
+
+  // Drainage concrete gutters hugging street curbs (topY = -0.082 cleanly above asphalt -0.10, below road markings -0.065!)
+  const gutterRuns = [
+    [ 42.45,   1.25, 0.44, 92.0],
+    [ 55.55,   1.25, 0.44, 92.0],
+    [-40.55,   1.25, 0.44, 92.0],
+    [-51.45,   1.25, 0.44, 92.0],
+    [  0.95,  53.05, 71.5, 0.44],
+    [  0.95,  64.95, 71.5, 0.44],
+    [  0.95, -50.55, 71.5, 0.44],
+    [  0.95, -61.45, 71.5, 0.44]
+  ];
+  const gutterInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.036, 1), gutterMat, gutterRuns.length);
+  gutterInst.receiveShadow = true;
+  gutterRuns.forEach(([gx, gz, sx, sz], i) => {
+    dummy.position.set(gx, -0.092, gz);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(sx, 1, sz);
+    dummy.updateMatrix();
+    gutterInst.setMatrixAt(i, dummy.matrix);
+  });
+  group.add(gutterInst);
+
+  // Cast-iron storm drain grates (bocas-de-lobo) positioned at street gutters near intersections & mid-block
+  const grateCoords = [
+    [42.48,  42.0, 0], [42.48,  10.0, 0], [42.48, -28.0, 0],
+    [55.52,  42.0, 0], [55.52, -28.0, 0],
+    [28.0,  53.08, Math.PI / 2], [-18.0, 53.08, Math.PI / 2],
+    [28.0, -50.58, Math.PI / 2], [-18.0,-50.58, Math.PI / 2]
+  ];
+  const grateInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.42, 0.025, 0.92), grateMat, grateCoords.length);
+  grateCoords.forEach(([x, z, ry], i) => {
+    dummy.position.set(x, -0.072, z);
+    dummy.rotation.set(0, ry, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    grateInst.setMatrixAt(i, dummy.matrix);
+  });
+  group.add(grateInst);
+
+  // 3B. Instanced ADA Accessibility Curb Ramps + Yellow Tactile Paving at Pedestrian Crosswalks (2 draw calls total!)
+  const rampCoords = [
+    [41.5, 48.0, Math.PI / 2], [56.5, 48.0, -Math.PI / 2],
+    [41.5, -3.0, Math.PI / 2], [56.5, -3.0, -Math.PI / 2],
+    [38.0, 52.1, 0], [38.0, 65.9, Math.PI],
+    [60.0, 52.1, 0], [60.0, 65.9, Math.PI]
+  ];
+  const rampInst = new THREE.InstancedMesh(new THREE.BoxGeometry(2.8, 0.05, 1.35), curbMat, rampCoords.length);
+  rampInst.receiveShadow = true;
+  const tacInst = new THREE.InstancedMesh(new THREE.BoxGeometry(2.5, 0.025, 0.44), tactileMat, rampCoords.length);
+  rampCoords.forEach(([rx, rz, rot], i) => {
+    dummy.position.set(rx, 0.015, rz);
+    dummy.rotation.set(0.08, rot, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    rampInst.setMatrixAt(i, dummy.matrix);
+
+    const sin = Math.sin(rot), cos = Math.cos(rot);
+    dummy.position.set(rx - sin * 0.72, 0.058, rz - cos * 0.72);
+    dummy.rotation.set(0, rot, 0);
+    dummy.updateMatrix();
+    tacInst.setMatrixAt(i, dummy.matrix);
+  });
+  group.add(rampInst, tacInst);
+
+  // 4. Instanced Road Markings (Lane Dashes, Edge Lines, Stop Lines, Zebra Crosswalks — ZERO Z-fighting)
   const stripeTransforms = [];
   const stripeY = -0.075;
   for (let z = -220; z <= 220; z += 9) {
@@ -800,6 +877,12 @@ export function buildUrbanRoadNetwork(THREE, mats, { includeProceduralSignals = 
     stripeTransforms.push([x, stripeY, 59.0, 3.8, 0.02, 0.22]);
     stripeTransforms.push([x, stripeY, -56.0, 3.8, 0.02, 0.22]);
   }
+  // Continuous subtle shoulder edge stripes along East & South avenues
+  stripeTransforms.push([43.05, stripeY,  -6.0, 0.14, 0.02, 84.0]);
+  stripeTransforms.push([54.95, stripeY,  -6.0, 0.14, 0.02, 84.0]);
+  stripeTransforms.push([ -2.0, stripeY, 53.65, 68.0, 0.02, 0.14]);
+  stripeTransforms.push([ -2.0, stripeY, 64.35, 68.0, 0.02, 0.14]);
+
   // Zebra crosswalks & stop lines
   for (let i = -4; i <= 4; i++) {
     stripeTransforms.push([49.0 + i * 1.18, stripeY, 48.0, 0.56, 0.02, 3.6]);
@@ -807,7 +890,6 @@ export function buildUrbanRoadNetwork(THREE, mats, { includeProceduralSignals = 
     stripeTransforms.push([38.0, stripeY, 59.0 + i * 1.18, 3.6, 0.02, 0.56]);
     stripeTransforms.push([60.0, stripeY, 59.0 + i * 1.18, 3.6, 0.02, 0.56]);
   }
-  // Vehicle retention stop bars before traffic light intersection (49, 59)
   stripeTransforms.push([45.6, stripeY, 44.8, 5.6, 0.02, 0.48]);
   stripeTransforms.push([52.4, stripeY, 70.8, 5.6, 0.02, 0.48]);
   stripeTransforms.push([34.8, stripeY, 62.2, 0.48, 0.02, 5.2]);
@@ -815,16 +897,16 @@ export function buildUrbanRoadNetwork(THREE, mats, { includeProceduralSignals = 
 
   const stripeInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), paintMat, stripeTransforms.length);
   stripeInst.receiveShadow = true;
-  const dummy = new THREE.Object3D();
   stripeTransforms.forEach(([x, y, z, sx, sy, sz], i) => {
     dummy.position.set(x, y, z);
+    dummy.rotation.set(0, 0, 0);
     dummy.scale.set(sx, sy, sz);
     dummy.updateMatrix();
     stripeInst.setMatrixAt(i, dummy.matrix);
   });
   group.add(stripeInst);
 
-  // 5. Controllable Intersection Traffic Lights (skipped when Marco 04 real CC0 GLB traffic signals are mounted)
+  // 5. Controllable Intersection Traffic Lights (skipped when real CC0 GLB traffic signals are mounted)
   const tlControllers = [];
   if (includeProceduralSignals) {
     const tlCurve = new THREE.CatmullRomCurve3([
@@ -876,7 +958,7 @@ export function buildUrbanRoadNetwork(THREE, mats, { includeProceduralSignals = 
   }
   setTrafficSignals('green', 'red');
 
-  // 6. Curved Gooseneck LED Streetlamps, Signage, Benches & Bollards
+  // 6. Instanced Curved Gooseneck LED Streetlamps (7 lamps -> ONLY 2 draw calls instead of 28!)
   const lampBaseGeo = new THREE.LatheGeometry([
     new THREE.Vector2(0.22, 0), new THREE.Vector2(0.19, 0.28),
     new THREE.Vector2(0.13, 0.55), new THREE.Vector2(0.10, 1.15)
@@ -885,44 +967,56 @@ export function buildUrbanRoadNetwork(THREE, mats, { includeProceduralSignals = 
     new THREE.Vector3(0, 1.0, 0), new THREE.Vector3(0, 5.6, 0),
     new THREE.Vector3(0.15, 6.9, 0), new THREE.Vector3(0.85, 7.45, 0), new THREE.Vector3(1.85, 7.32, 0)
   ]);
-  const lampMastGeo = new THREE.TubeGeometry(lampCurve, 18, 0.068, 8, false);
+  const lampMastGeo = new THREE.TubeGeometry(lampCurve, 16, 0.068, 8, false);
   const headS = new THREE.Shape();
   headS.moveTo(0, 0); headS.quadraticCurveTo(0.36, 0.14, 0.74, 0.04); headS.lineTo(0.72, -0.05); headS.lineTo(0, -0.04); headS.closePath();
   const lampHeadGeo = new THREE.ExtrudeGeometry(headS, { depth: 0.28, bevelEnabled: false });
   lampHeadGeo.translate(1.65, 7.32, -0.14);
+  const mergedLampMetalGeo = mergeBasicGeometries(THREE, [lampBaseGeo, lampMastGeo, lampHeadGeo]);
+  const lampLedGeo = new THREE.BoxGeometry(0.45, 0.04, 0.20);
+  lampLedGeo.translate(2.02, 7.26, 0);
 
-  function spawnLamp(x, z, rotY) {
-    const g = new THREE.Group();
-    g.position.set(x, 0.04, z);
-    g.rotation.y = rotY;
-    const b = new THREE.Mesh(lampBaseGeo, darkSteelMat); b.castShadow = true;
-    const m = new THREE.Mesh(lampMastGeo, darkSteelMat); m.castShadow = true;
-    const h = new THREE.Mesh(lampHeadGeo, darkSteelMat);
-    const l = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.04, 0.20), ledMat);
-    l.position.set(2.02, 7.26, 0);
-    g.add(b, m, h, l);
-    group.add(g);
-  }
-  [-34, -14, 14, 34].forEach((z) => spawnLamp(41.5, z, 0));
-  [-24, 4, 28].forEach((x) => spawnLamp(x, 51.8, -Math.PI / 2));
+  const lampSpecs = [
+    [41.5, -34, 0], [41.5, -14, 0], [41.5, 14, 0], [41.5, 34, 0],
+    [-24, 51.8, -Math.PI / 2], [4, 51.8, -Math.PI / 2], [28, 51.8, -Math.PI / 2]
+  ];
+  const lampMetalInst = new THREE.InstancedMesh(mergedLampMetalGeo, darkSteelMat, lampSpecs.length);
+  lampMetalInst.castShadow = true;
+  const lampLedInst = new THREE.InstancedMesh(lampLedGeo, ledMat, lampSpecs.length);
+  lampSpecs.forEach(([x, z, rotY], i) => {
+    dummy.position.set(x, 0.04, z);
+    dummy.rotation.set(0, rotY, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    lampMetalInst.setMatrixAt(i, dummy.matrix);
+    lampLedInst.setMatrixAt(i, dummy.matrix);
+  });
+  group.add(lampMetalInst, lampLedInst);
 
-  // Crosswalk signage
-  function spawnCrosswalkSign(x, z, rotY) {
-    const g = new THREE.Group();
-    g.position.set(x, 0.04, z);
-    g.rotation.y = rotY;
-    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.75, 8), darkSteelMat);
-    p.position.y = 1.38; p.castShadow = true;
-    const board = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.58, 0.05), signBlueMat);
-    board.position.set(0, 2.65, 0.03);
-    const inner = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.36, 0.06), paintMat);
-    inner.position.set(0, 2.65, 0.03); inner.rotation.z = Math.PI / 4;
-    g.add(p, board, inner);
-    group.add(g);
-  }
-  spawnCrosswalkSign(41.5, 1.8, Math.PI / 2);
-  spawnCrosswalkSign(56.4, -7.8, -Math.PI / 2);
-  spawnCrosswalkSign(41.5, 44.5, Math.PI / 2);
+  // Instanced Crosswalk Vertical Signage (3 signs -> 3 draw calls instead of 9!)
+  const signSpecs = [
+    [41.5, 1.8, Math.PI / 2],
+    [56.4, -7.8, -Math.PI / 2],
+    [41.5, 44.5, Math.PI / 2],
+    [35.2, 51.9, 0]
+  ];
+  const signPoleGeo = new THREE.CylinderGeometry(0.045, 0.045, 2.75, 8); signPoleGeo.translate(0, 1.38, 0);
+  const signBoardGeo = new THREE.BoxGeometry(0.58, 0.58, 0.05); signBoardGeo.translate(0, 2.65, 0.03);
+  const signInnerGeo = new THREE.BoxGeometry(0.36, 0.36, 0.06); signInnerGeo.rotateZ(Math.PI / 4); signInnerGeo.translate(0, 2.65, 0.035);
+  const signPoleInst = new THREE.InstancedMesh(signPoleGeo, darkSteelMat, signSpecs.length);
+  signPoleInst.castShadow = true;
+  const signBoardInst = new THREE.InstancedMesh(signBoardGeo, signBlueMat, signSpecs.length);
+  const signInnerInst = new THREE.InstancedMesh(signInnerGeo, paintMat, signSpecs.length);
+  signSpecs.forEach(([x, z, rotY], i) => {
+    dummy.position.set(x, 0.04, z);
+    dummy.rotation.set(0, rotY, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    signPoleInst.setMatrixAt(i, dummy.matrix);
+    signBoardInst.setMatrixAt(i, dummy.matrix);
+    signInnerInst.setMatrixAt(i, dummy.matrix);
+  });
+  group.add(signPoleInst, signBoardInst, signInnerInst);
 
   // Reusable plaza furniture factory (benches & illuminated bollards)
   const bollardGeo = new THREE.LatheGeometry([

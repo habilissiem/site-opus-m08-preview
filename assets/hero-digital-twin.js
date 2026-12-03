@@ -30,7 +30,8 @@ import {
   loadPocOfficeBuilding,
   loadPocTowerCrane,
   buildTandemContextMassing,
-  estimateSceneGpuMemory
+  estimateSceneGpuMemory,
+  disposeSceneResources
 } from './hero-tandem-style.js';
 
 import { buildTandemConstructionSite } from './hero-site-tandem.js';
@@ -42,6 +43,7 @@ import {
 } from './hero-spatial-validator.js';
 
 const MODEL_URL = new URL('./data/clinica-4d.s4db', import.meta.url).href;
+const S4DB_WORKER_URL = new URL('./s4db-worker.js', import.meta.url).href;
 const POC_BUILDING_URL = new URL('./models/poc/poc-office-building.glb', import.meta.url).href;
 const POC_CRANE_URL = new URL('./models/poc/poc-tower-crane.glb', import.meta.url).href;
 
@@ -262,6 +264,35 @@ async function fetchModelPack(url) {
   return { header, geoms, pos, idx, batches };
 }
 
+async function loadClinicModelPack(url) {
+  if (typeof Worker !== 'undefined') {
+    try {
+      const result = await new Promise((resolve, reject) => {
+        const w = new Worker(S4DB_WORKER_URL);
+        const timer = window.setTimeout(() => { w.terminate(); reject(new Error('S4DB worker timeout')); }, 15000);
+        w.onmessage = (e) => {
+          window.clearTimeout(timer);
+          w.terminate();
+          if (e.data?.ok) resolve(e.data);
+          else reject(new Error(e.data?.error || 'Worker decode failed'));
+        };
+        w.onerror = (err) => {
+          window.clearTimeout(timer);
+          w.terminate();
+          reject(err);
+        };
+        w.postMessage({ url, uvScale: 0.25 });
+      });
+      return { ...result, usedWorker: true };
+    } catch {
+      /* graceful fallback to main-thread decoder */
+    }
+  }
+  const t0 = performance.now();
+  const rawPack = await fetchModelPack(url);
+  return { rawPack, usedWorker: false, workerDecodeMs: Math.round(performance.now() - t0) };
+}
+
 /* ---------- Clean Autodesk Tandem Architectural Sky & Neutral Studio PMREM ---------- */
 
 function createTandemSkyDome() {
@@ -269,9 +300,9 @@ function createTandemSkyDome() {
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: {
-      uZenith:  { value: new THREE.Color(0x8bb0d6) },
-      uHorizon: { value: new THREE.Color(0xeaf0f6) },
-      uGround:  { value: new THREE.Color(0xe1e7ee) },
+      uZenith:  { value: new THREE.Color(0x7ca2cc) },
+      uHorizon: { value: new THREE.Color(0xe2eaf3) },
+      uGround:  { value: new THREE.Color(0xd5dde7) },
       uSunDir:  { value: new THREE.Vector3(0.6, 0.7, -0.3).normalize() },
       uSunCol:  { value: new THREE.Color(0xfffaf0) }
     },
@@ -310,11 +341,11 @@ function buildTandemPmrem(renderer) {
   const envScene = new THREE.Scene();
   envScene.add(new THREE.Mesh(
     new THREE.SphereGeometry(30, 24, 16),
-    new THREE.MeshBasicMaterial({ color: 0xd6e4f2, side: THREE.BackSide })
+    new THREE.MeshBasicMaterial({ color: 0xc8daf0, side: THREE.BackSide })
   ));
   const horizonRing = new THREE.Mesh(
     new THREE.CylinderGeometry(28, 28, 10, 24, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0xf4f7fb, side: THREE.BackSide })
+    new THREE.MeshBasicMaterial({ color: 0xeef3f9, side: THREE.BackSide })
   );
   horizonRing.position.y = 1.6;
   envScene.add(horizonRing);
@@ -326,7 +357,7 @@ function buildTandemPmrem(renderer) {
   envScene.add(sunGlow);
   const groundBounce = new THREE.Mesh(
     new THREE.PlaneGeometry(60, 60),
-    new THREE.MeshBasicMaterial({ color: 0xb5bec9 })
+    new THREE.MeshBasicMaterial({ color: 0x8e9aa8 })
   );
   groundBounce.rotation.x = -Math.PI / 2;
   groundBounce.position.y = -4;
@@ -336,12 +367,14 @@ function buildTandemPmrem(renderer) {
   return tex;
 }
 
-/* ---------- Adaptive Quality Profiles ---------- */
+/* ---------- 5 Adaptive Graphic Quality Profiles (Marco 07) ---------- */
 
 const QUALITY_PROFILES = {
-  economico:   { name: 'economico',   maxDpr: 1.50, minDpr: 1.25, shadowSize: 1536, texSize: 128, aniso: 4,  shadowIntervalMs: 110, usePmrem: true },
-  equilibrado: { name: 'equilibrado', maxDpr: 1.75, minDpr: 1.40, shadowSize: 2048, texSize: 256, aniso: 8,  shadowIntervalMs: 75,  usePmrem: true },
-  alta:        { name: 'alta',        maxDpr: 2.00, minDpr: 1.50, shadowSize: 2048, texSize: 256, aniso: 16, shadowIntervalMs: 55,  usePmrem: true }
+  ultra:         { name: 'ultra',         maxDpr: 2.00, minDpr: 1.35, shadowSize: 2048, texSize: 256, aniso: 16, shadowIntervalMs: 65,  usePmrem: true },
+  high:          { name: 'high',          maxDpr: 1.65, minDpr: 1.20, shadowSize: 2048, texSize: 256, aniso: 8,  shadowIntervalMs: 85,  usePmrem: true },
+  balanced:      { name: 'balanced',      maxDpr: 1.35, minDpr: 1.05, shadowSize: 1536, texSize: 256, aniso: 8,  shadowIntervalMs: 120, usePmrem: true },
+  mobile:        { name: 'mobile',        maxDpr: 1.35, minDpr: 1.00, shadowSize: 1024, texSize: 128, aniso: 4,  shadowIntervalMs: 150, usePmrem: true },
+  compatibility: { name: 'compatibility', maxDpr: 1.00, minDpr: 0.90, shadowSize: 1024, texSize: 128, aniso: 4,  shadowIntervalMs: 220, usePmrem: false }
 };
 
 function selectInitialQualityProfile() {
@@ -352,21 +385,40 @@ function selectInitialQualityProfile() {
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   let base;
-  if (isSmall && (cores <= 2 || mem <= 2)) base = QUALITY_PROFILES.economico;
-  else if (isSmall || window.innerWidth <= 1120 || cores <= 4 || mem <= 4) base = QUALITY_PROFILES.equilibrado;
-  else base = QUALITY_PROFILES.alta;
+  if (cores <= 2 && mem <= 2) base = QUALITY_PROFILES.compatibility;
+  else if (isSmall) base = QUALITY_PROFILES.mobile;
+  else if (window.innerWidth <= 1120 || cores <= 4 || mem <= 4) base = QUALITY_PROFILES.balanced;
+  else if (cores >= 8 && mem >= 8) base = QUALITY_PROFILES.ultra;
+  else base = QUALITY_PROFILES.high;
 
   const targetDpr = nativeDpr >= 1.5
-    ? Math.min(nativeDpr, isSmall ? 1.50 : base.maxDpr)
-    : (base.name === 'alta' ? 1.5 : 1.35);
+    ? Math.min(nativeDpr, base.maxDpr)
+    : Math.min(base.maxDpr, base.name === 'ultra' ? 1.5 : 1.35);
 
   return {
     ...base,
-    shadowSize: isSmall ? 1024 : base.shadowSize,
     nativeDpr,
     currentDpr: targetDpr,
     reduced
   };
+}
+
+async function probeWebGpuCapability() {
+  if (typeof navigator === 'undefined' || !('gpu' in navigator)) {
+    return { supported: false, reason: 'navigator.gpu unavailable', activeBackend: 'WebGL2' };
+  }
+  try {
+    const adapter = await navigator.gpu.requestAdapter();
+    if (!adapter) return { supported: false, reason: 'no GPU adapter returned', activeBackend: 'WebGL2' };
+    return {
+      supported: true,
+      adapterInfo: adapter.info ? { vendor: adapter.info.vendor || '', architecture: adapter.info.architecture || '' } : null,
+      activeBackend: 'WebGL2',
+      decision: 'Retained WebGL2 in production for 100% Three.js r169 ShaderMaterial/PCFSoftShadowMap/Safari compatibility'
+    };
+  } catch (err) {
+    return { supported: false, reason: String(err?.message || err), activeBackend: 'WebGL2' };
+  }
 }
 
 /* ---------- Main Hero Digital Twin Controller ---------- */
@@ -418,22 +470,26 @@ async function mountHeroDigitalTwin() {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.02;
+  renderer.toneMappingExposure = 0.93;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.domElement.className = 'hero-dt-canvas';
   renderer.domElement.setAttribute('aria-label', 'Simulação 4D interativa SyncBuild 4D Digital Twin');
   container.appendChild(renderer.domElement);
 
-  // Shared Autodesk Tandem technical edge materials (distance-attenuated, zero Z-fighting)
-  const heroEdgeMat = createTandemEdgeMaterial(THREE, { color: 0x243040, opacity: 0.34, nearFade: 68, farFade: 220, minOpacity: 0.11 });
-  const siteEdgeMat = createTandemEdgeMaterial(THREE, { color: 0x334155, opacity: 0.24, nearFade: 60, farFade: 195, minOpacity: 0.08 });
-  const ctxEdgeMat  = createTandemEdgeMaterial(THREE, { color: 0x64748b, opacity: 0.22, nearFade: 85, farFade: 240, minOpacity: 0.06 });
+  // Marco 08: Stronger, crisper Autodesk Tandem architectural dihedral edge materials
+  const heroEdgeMat = createTandemEdgeMaterial(THREE, { color: 0x1b2636, opacity: 0.44, nearFade: 72, farFade: 235, minOpacity: 0.14 });
+  const siteEdgeMat = createTandemEdgeMaterial(THREE, { color: 0x243244, opacity: 0.36, nearFade: 62, farFade: 205, minOpacity: 0.11 });
+  const ctxEdgeMat  = createTandemEdgeMaterial(THREE, { color: 0x475569, opacity: 0.30, nearFade: 85, farFade: 250, minOpacity: 0.08 });
+
+  const webgpuProbePromise = probeWebGpuCapability();
+  let webgpuProbeResult = { supported: false, activeBackend: 'WebGL2', pending: true };
+  webgpuProbePromise.then((res) => { webgpuProbeResult = res; });
 
   const tMountStart = performance.now();
-  let pack, pocBuilding, pocCrane;
+  let clinicPayload, pocBuilding, pocCrane;
   try {
-    [pack, pocBuilding, pocCrane] = await Promise.all([
-      fetchModelPack(MODEL_URL),
+    [clinicPayload, pocBuilding, pocCrane] = await Promise.all([
+      loadClinicModelPack(MODEL_URL),
       loadPocOfficeBuilding(THREE, GLTFLoader, POC_BUILDING_URL, { maxAniso, edgeMaterial: heroEdgeMat }),
       loadPocTowerCrane(THREE, GLTFLoader, mergeGeometries, POC_CRANE_URL, { maxAniso, edgeMaterial: heroEdgeMat })
     ]);
@@ -443,13 +499,15 @@ async function mountHeroDigitalTwin() {
     return;
   }
   const tier1Ms = Math.round(performance.now() - tMountStart);
+  const clinicUsedWorker = !!clinicPayload.usedWorker;
+  const clinicWorkerDecodeMs = clinicPayload.workerDecodeMs ?? 0;
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(new THREE.Color(0xe9eff6), 0.00118);
+  scene.fog = new THREE.FogExp2(new THREE.Color(0xe2eaf3), 0.00112);
   const camera = new THREE.PerspectiveCamera(34, initW / initH, 1.8, 920);
 
   /* ==========================================================================
-     LIGHTING & SOLAR SYSTEM (Autodesk Tandem Technical Daylight Balance)
+     LIGHTING & SOLAR SYSTEM (Marco 08 Calibrated Autodesk Tandem Daylight Contrast)
      ========================================================================== */
   const lightingGroup = new THREE.Group();
   lightingGroup.name = 'LIGHTING';
@@ -466,33 +524,34 @@ async function mountHeroDigitalTwin() {
   const skyDome = createTandemSkyDome();
   solarSystemGroup.add(skyDome);
 
-  const hemi = new THREE.HemisphereLight(0xf6f9fd, 0xa8b3c0, 1.05);
+  // Stronger directional sun vs cooler lower-fill hemisphere -> crisp horizontal/vertical tonal depth (no washed-out glare!)
+  const hemi = new THREE.HemisphereLight(0xeef5fc, 0x7d8a9a, 0.80);
   lightingGroup.add(hemi);
 
-  const fillLight = new THREE.DirectionalLight(0xdce8f8, 0.44);
+  const fillLight = new THREE.DirectionalLight(0xcfe0f5, 0.30);
   fillLight.position.set(-70, 58, 65);
   lightingGroup.add(fillLight);
 
-  const SHADOW_EXTENT = 112;
-  const sun = new THREE.DirectionalLight(0xfff9f0, 1.95);
+  const SHADOW_EXTENT = 108;
+  const sun = new THREE.DirectionalLight(0xfff9f0, 2.35);
   sun.castShadow = true;
   sun.shadow.mapSize.set(profile.shadowSize, profile.shadowSize);
   sun.shadow.camera.near = 18;
-  sun.shadow.camera.far = 360;
+  sun.shadow.camera.far = 350;
   sun.shadow.camera.left = -SHADOW_EXTENT;
   sun.shadow.camera.right = SHADOW_EXTENT;
   sun.shadow.camera.top = SHADOW_EXTENT;
   sun.shadow.camera.bottom = -SHADOW_EXTENT;
-  sun.shadow.bias = -0.00032;
-  sun.shadow.normalBias = 0.024;
-  sun.shadow.radius = 2.0;
+  sun.shadow.bias = -0.00030;
+  sun.shadow.normalBias = 0.022;
+  sun.shadow.radius = 2.2;
   solarSystemGroup.add(sun);
   solarSystemGroup.add(sun.target);
 
   /* ==========================================================================
      GROUP 1: CLINIC_PROTECTED — 100% PRESERVED VERBATIM (DO NOT ALTER!)
      ========================================================================== */
-  const H = pack.header;
+  const H = clinicUsedWorker ? clinicPayload.header : clinicPayload.rawPack.header;
   const totalDays = H.totalDays;
   const georef = {
     lat: H.georef?.lat ?? -15.758209,
@@ -509,11 +568,6 @@ async function mountHeroDigitalTwin() {
   clinicGroup.name = 'CLINIC_PROTECTED';
   clinicGroup.position.set(-cx, -groundY, -cz);
   scene.add(clinicGroup);
-
-  const linPalette = H.palette.map(([r, g, b_]) => {
-    const c = new THREE.Color().setRGB(r / 255, g / 255, b_ / 255, THREE.SRGBColorSpace);
-    return [c.r, c.g, c.b];
-  });
 
   // Protected original Clinic materials & micro-surface PBR (unchanged from commit 14fe77a)
   const ifcSurfacePbr = createLegacyClinicPbr(THREE, {
@@ -560,119 +614,173 @@ async function mountHeroDigitalTwin() {
     depthWrite: false
   });
 
-  const { geoms, pos, idx } = pack;
   const ifcBatches = [];
   let clinicVertSum = 0, clinicIdxTotal = 0, clinicVertTotal = 0;
 
-  for (const bt of pack.batches) {
-    const order = new Array(bt.instCount);
-    for (let k = 0; k < bt.instCount; k++) {
-      const mo = k * 12;
-      const ix = bt.mats[mo + 9];
-      const iy = bt.mats[mo + 10];
-      const iz = bt.mats[mo + 11];
-      const sortKey = Math.floor((iy - b[1]) / 2.5) * 10000 + iz * 10 + ix * 0.4;
-      order[k] = { k, sortKey };
+  if (clinicUsedWorker) {
+    // Zero-copy Web Worker path (produces 100% bit-identical CLINIC_PROTECTED geometry!)
+    clinicVertTotal = clinicPayload.clinicVertTotal;
+    clinicIdxTotal = clinicPayload.clinicIdxTotal;
+    clinicVertSum = clinicPayload.clinicVertSum;
+
+    for (const bt of clinicPayload.batches) {
+      const doneGeo = new THREE.BufferGeometry();
+      doneGeo.setAttribute('position', new THREE.BufferAttribute(bt.outPos, 3));
+      doneGeo.setAttribute('color', new THREE.BufferAttribute(bt.outCol, 3));
+      doneGeo.setAttribute('normal', new THREE.BufferAttribute(bt.outNorm, 3));
+      doneGeo.setAttribute('uv', new THREE.BufferAttribute(bt.outUv, 2));
+      doneGeo.setIndex(new THREE.BufferAttribute(bt.outIdx, 1));
+      doneGeo.setDrawRange(0, 0);
+
+      const activeGeo = new THREE.BufferGeometry();
+      activeGeo.setAttribute('position', doneGeo.getAttribute('position'));
+      activeGeo.setAttribute('color', doneGeo.getAttribute('color'));
+      activeGeo.setAttribute('normal', doneGeo.getAttribute('normal'));
+      activeGeo.setAttribute('uv', doneGeo.getAttribute('uv'));
+      activeGeo.setIndex(doneGeo.getIndex());
+      activeGeo.setDrawRange(0, 0);
+
+      const doneMesh = new THREE.Mesh(doneGeo, bt.glass ? doneGlassMat : doneOpaqueMat);
+      doneMesh.castShadow = !bt.glass;
+      doneMesh.receiveShadow = true;
+      doneMesh.visible = false;
+      clinicGroup.add(doneMesh);
+
+      const activeMesh = new THREE.Mesh(activeGeo, bt.glass ? activeGlassMat : activeOpaqueMat);
+      activeMesh.castShadow = !bt.glass;
+      activeMesh.receiveShadow = true;
+      activeMesh.visible = false;
+      clinicGroup.add(activeMesh);
+
+      const [startDay, endDay] = IFC_STAGE_SCHEDULE[bt.stage] || [
+        H.stages[bt.stage].start, H.stages[bt.stage].finish
+      ];
+      ifcBatches.push({
+        stage: bt.stage, glass: !!bt.glass, startDay, endDay,
+        instCount: bt.instCount, totalIdx: bt.totalIdx, instEndIdx: bt.instEndIdx,
+        doneMesh, doneGeo, activeMesh, activeGeo
+      });
     }
-    order.sort((a, bItem) => a.sortKey - bItem.sortKey);
-
-    const outPos = new Float32Array(bt.totalVerts * 3);
-    const outCol = new Float32Array(bt.totalVerts * 3);
-    const outIdx = bt.totalVerts <= 65535 ? new Uint16Array(bt.totalIdx) : new Uint32Array(bt.totalIdx);
-    const instEndIdx = new Uint32Array(bt.instCount);
-    let vo = 0, io = 0;
-
-    for (let s = 0; s < order.length; s++) {
-      const k = order[s].k;
-      const gi = bt.meta[k * 2];
-      const ci = bt.meta[k * 2 + 1];
-      const gOff = gi * 4;
-      const v0 = geoms[gOff], vc = geoms[gOff + 1], i0 = geoms[gOff + 2], ic = geoms[gOff + 3];
-      const mo = k * 12;
-      const m0 = bt.mats[mo], m1 = bt.mats[mo + 1], m2 = bt.mats[mo + 2];
-      const m4 = bt.mats[mo + 3], m5 = bt.mats[mo + 4], m6 = bt.mats[mo + 5];
-      const m8 = bt.mats[mo + 6], m9 = bt.mats[mo + 7], m10 = bt.mats[mo + 8];
-      const m12 = bt.mats[mo + 9], m13 = bt.mats[mo + 10], m14 = bt.mats[mo + 11];
-      const col = linPalette[ci];
-      let pSrc = v0 * 3, pDst = vo * 3;
-      for (let j = 0; j < vc; j++) {
-        const x = pos[pSrc], y = pos[pSrc + 1], z = pos[pSrc + 2];
-        outPos[pDst]     = m0 * x + m4 * y + m8 * z + m12;
-        outPos[pDst + 1] = m1 * x + m5 * y + m9 * z + m13;
-        outPos[pDst + 2] = m2 * x + m6 * y + m10 * z + m14;
-        outCol[pDst] = col[0]; outCol[pDst + 1] = col[1]; outCol[pDst + 2] = col[2];
-        pSrc += 3; pDst += 3;
-      }
-      for (let j = 0; j < ic; j++) outIdx[io + j] = idx[i0 + j] + vo;
-      vo += vc; io += ic;
-      instEndIdx[s] = io;
-    }
-
-    clinicVertTotal += bt.totalVerts;
-    clinicIdxTotal += bt.totalIdx;
-    for (let i = 0; i < outPos.length; i += 97) clinicVertSum += outPos[i];
-
-    const doneGeo = new THREE.BufferGeometry();
-    doneGeo.setAttribute('position', new THREE.BufferAttribute(outPos, 3));
-    doneGeo.setAttribute('color', new THREE.BufferAttribute(outCol, 3));
-    doneGeo.setIndex(new THREE.BufferAttribute(outIdx, 1));
-    doneGeo.computeVertexNormals();
-    assignBoxProjectedUVs(THREE, doneGeo, 0.25);
-    doneGeo.setDrawRange(0, 0);
-
-    const activeGeo = new THREE.BufferGeometry();
-    activeGeo.setAttribute('position', doneGeo.getAttribute('position'));
-    activeGeo.setAttribute('color', doneGeo.getAttribute('color'));
-    activeGeo.setAttribute('normal', doneGeo.getAttribute('normal'));
-    activeGeo.setAttribute('uv', doneGeo.getAttribute('uv'));
-    activeGeo.setIndex(doneGeo.getIndex());
-    activeGeo.setDrawRange(0, 0);
-
-    const doneMesh = new THREE.Mesh(doneGeo, bt.glass ? doneGlassMat : doneOpaqueMat);
-    doneMesh.castShadow = !bt.glass;
-    doneMesh.receiveShadow = true;
-    doneMesh.visible = false;
-    clinicGroup.add(doneMesh);
-
-    const activeMesh = new THREE.Mesh(activeGeo, bt.glass ? activeGlassMat : activeOpaqueMat);
-    activeMesh.castShadow = !bt.glass;
-    activeMesh.receiveShadow = true;
-    activeMesh.visible = false;
-    clinicGroup.add(activeMesh);
-
-    const [startDay, endDay] = IFC_STAGE_SCHEDULE[bt.stage] || [
-      H.stages[bt.stage].start, H.stages[bt.stage].finish
-    ];
-    ifcBatches.push({
-      stage: bt.stage, glass: !!bt.glass, startDay, endDay,
-      instCount: bt.instCount, totalIdx: bt.totalIdx, instEndIdx,
-      doneMesh, doneGeo, activeMesh, activeGeo
+  } else {
+    // Main-thread fallback path (bit-identical)
+    const pack = clinicPayload.rawPack;
+    const linPalette = H.palette.map(([r, g, b_]) => {
+      const c = new THREE.Color().setRGB(r / 255, g / 255, b_ / 255, THREE.SRGBColorSpace);
+      return [c.r, c.g, c.b];
     });
+    const { geoms, pos, idx } = pack;
+
+    for (const bt of pack.batches) {
+      const order = new Array(bt.instCount);
+      for (let k = 0; k < bt.instCount; k++) {
+        const mo = k * 12;
+        const ix = bt.mats[mo + 9];
+        const iy = bt.mats[mo + 10];
+        const iz = bt.mats[mo + 11];
+        const sortKey = Math.floor((iy - b[1]) / 2.5) * 10000 + iz * 10 + ix * 0.4;
+        order[k] = { k, sortKey };
+      }
+      order.sort((a, bItem) => a.sortKey - bItem.sortKey);
+
+      const outPos = new Float32Array(bt.totalVerts * 3);
+      const outCol = new Float32Array(bt.totalVerts * 3);
+      const outIdx = bt.totalVerts <= 65535 ? new Uint16Array(bt.totalIdx) : new Uint32Array(bt.totalIdx);
+      const instEndIdx = new Uint32Array(bt.instCount);
+      let vo = 0, io = 0;
+
+      for (let s = 0; s < order.length; s++) {
+        const k = order[s].k;
+        const gi = bt.meta[k * 2];
+        const ci = bt.meta[k * 2 + 1];
+        const gOff = gi * 4;
+        const v0 = geoms[gOff], vc = geoms[gOff + 1], i0 = geoms[gOff + 2], ic = geoms[gOff + 3];
+        const mo = k * 12;
+        const m0 = bt.mats[mo], m1 = bt.mats[mo + 1], m2 = bt.mats[mo + 2];
+        const m4 = bt.mats[mo + 3], m5 = bt.mats[mo + 4], m6 = bt.mats[mo + 5];
+        const m8 = bt.mats[mo + 6], m9 = bt.mats[mo + 7], m10 = bt.mats[mo + 8];
+        const m12 = bt.mats[mo + 9], m13 = bt.mats[mo + 10], m14 = bt.mats[mo + 11];
+        const col = linPalette[ci];
+        let pSrc = v0 * 3, pDst = vo * 3;
+        for (let j = 0; j < vc; j++) {
+          const x = pos[pSrc], y = pos[pSrc + 1], z = pos[pSrc + 2];
+          outPos[pDst]     = m0 * x + m4 * y + m8 * z + m12;
+          outPos[pDst + 1] = m1 * x + m5 * y + m9 * z + m13;
+          outPos[pDst + 2] = m2 * x + m6 * y + m10 * z + m14;
+          outCol[pDst] = col[0]; outCol[pDst + 1] = col[1]; outCol[pDst + 2] = col[2];
+          pSrc += 3; pDst += 3;
+        }
+        for (let j = 0; j < ic; j++) outIdx[io + j] = idx[i0 + j] + vo;
+        vo += vc; io += ic;
+        instEndIdx[s] = io;
+      }
+
+      clinicVertTotal += bt.totalVerts;
+      clinicIdxTotal += bt.totalIdx;
+      for (let i = 0; i < outPos.length; i += 97) clinicVertSum += outPos[i];
+
+      const doneGeo = new THREE.BufferGeometry();
+      doneGeo.setAttribute('position', new THREE.BufferAttribute(outPos, 3));
+      doneGeo.setAttribute('color', new THREE.BufferAttribute(outCol, 3));
+      doneGeo.setIndex(new THREE.BufferAttribute(outIdx, 1));
+      doneGeo.computeVertexNormals();
+      assignBoxProjectedUVs(THREE, doneGeo, 0.25);
+      doneGeo.setDrawRange(0, 0);
+
+      const activeGeo = new THREE.BufferGeometry();
+      activeGeo.setAttribute('position', doneGeo.getAttribute('position'));
+      activeGeo.setAttribute('color', doneGeo.getAttribute('color'));
+      activeGeo.setAttribute('normal', doneGeo.getAttribute('normal'));
+      activeGeo.setAttribute('uv', doneGeo.getAttribute('uv'));
+      activeGeo.setIndex(doneGeo.getIndex());
+      activeGeo.setDrawRange(0, 0);
+
+      const doneMesh = new THREE.Mesh(doneGeo, bt.glass ? doneGlassMat : doneOpaqueMat);
+      doneMesh.castShadow = !bt.glass;
+      doneMesh.receiveShadow = true;
+      doneMesh.visible = false;
+      clinicGroup.add(doneMesh);
+
+      const activeMesh = new THREE.Mesh(activeGeo, bt.glass ? activeGlassMat : activeOpaqueMat);
+      activeMesh.castShadow = !bt.glass;
+      activeMesh.receiveShadow = true;
+      activeMesh.visible = false;
+      clinicGroup.add(activeMesh);
+
+      const [startDay, endDay] = IFC_STAGE_SCHEDULE[bt.stage] || [
+        H.stages[bt.stage].start, H.stages[bt.stage].finish
+      ];
+      ifcBatches.push({
+        stage: bt.stage, glass: !!bt.glass, startDay, endDay,
+        instCount: bt.instCount, totalIdx: bt.totalIdx, instEndIdx,
+        doneMesh, doneGeo, activeMesh, activeGeo
+      });
+    }
   }
 
   /* ==========================================================================
-     NEUTRAL AUTODESK TANDEM PBR MATERIALS (EXTERIOR SCENE ONLY)
+     MARCO 08 CALIBRATED AUTODESK TANDEM PBR MATERIALS (RICH ARCHITECTURAL DIFFERENTIATION)
      ========================================================================== */
   const tSz = profile.texSize;
-  const asphaltPbr = createSmoothPbrSurfaceSet(THREE, { baseHex: 0x697381, variance: 5, roughBase: 0.92, normalStrength: 0.45, size: tSz, repeat: 24, anisotropy: maxAniso, seed: 11 });
-  const paverPbr   = createSmoothPbrSurfaceSet(THREE, { baseHex: 0xe2e7ee, variance: 4, roughBase: 0.88, normalStrength: 0.55, size: tSz, repeat: 14, gridCells: 4, anisotropy: maxAniso, seed: 22 });
-  const plazaPbr   = createSmoothPbrSurfaceSet(THREE, { baseHex: 0xe6e4de, variance: 4, roughBase: 0.86, normalStrength: 0.48, size: tSz, repeat: 10, gridCells: 4, anisotropy: maxAniso, seed: 33 });
-  const grassPbr   = createSmoothPbrSurfaceSet(THREE, { baseHex: 0x8ea480, variance: 7, roughBase: 0.95, normalStrength: 0.45, size: tSz, repeat: 16, anisotropy: maxAniso, seed: 44 });
-  const earthPbr   = createSmoothPbrSurfaceSet(THREE, { baseHex: 0xe3dcd2, variance: 8, roughBase: 0.96, normalStrength: 0.65, size: tSz, repeat: 12, anisotropy: maxAniso, seed: 55 });
-  const gravelPbr  = createSmoothPbrSurfaceSet(THREE, { baseHex: 0xb4bac2, variance: 7, roughBase: 0.95, normalStrength: 0.65, size: tSz, repeat: 8,  anisotropy: maxAniso, seed: 61 });
-  const concPbr    = createSmoothPbrSurfaceSet(THREE, { baseHex: 0xd5dbe3, variance: 4, roughBase: 0.86, normalStrength: 0.40, size: tSz, repeat: 4,  anisotropy: maxAniso, seed: 66 });
+  const asphaltPbr = createSmoothPbrSurfaceSet(THREE, { baseHex: 0x525c6a, variance: 7, roughBase: 0.92, normalStrength: 0.55, size: tSz, repeat: 24, anisotropy: maxAniso, seed: 11 });
+  const paverPbr   = createSmoothPbrSurfaceSet(THREE, { baseHex: 0xcfd6df, variance: 8, roughBase: 0.88, normalStrength: 0.78, size: tSz, repeat: 14, gridCells: 4, anisotropy: maxAniso, seed: 22 });
+  const plazaPbr   = createSmoothPbrSurfaceSet(THREE, { baseHex: 0xd9d4cb, variance: 7, roughBase: 0.86, normalStrength: 0.65, size: tSz, repeat: 10, gridCells: 4, anisotropy: maxAniso, seed: 33 });
+  const grassPbr   = createSmoothPbrSurfaceSet(THREE, { baseHex: 0x769166, variance: 9, roughBase: 0.95, normalStrength: 0.52, size: tSz, repeat: 16, anisotropy: maxAniso, seed: 44 });
+  const earthPbr   = createSmoothPbrSurfaceSet(THREE, { baseHex: 0xd6cdc0, variance: 9, roughBase: 0.96, normalStrength: 0.72, size: tSz, repeat: 12, anisotropy: maxAniso, seed: 55 });
+  const gravelPbr  = createSmoothPbrSurfaceSet(THREE, { baseHex: 0xa4acb6, variance: 8, roughBase: 0.95, normalStrength: 0.72, size: tSz, repeat: 8,  anisotropy: maxAniso, seed: 61 });
+  const concPbr    = createSmoothPbrSurfaceSet(THREE, { baseHex: 0xc5cdd7, variance: 6, roughBase: 0.86, normalStrength: 0.48, size: tSz, repeat: 4,  anisotropy: maxAniso, seed: 66 });
 
   const extMats = {
     asphaltMat:   new THREE.MeshStandardMaterial({ ...asphaltPbr, roughness: 0.92, metalness: 0.02 }),
-    parkingMat:   new THREE.MeshStandardMaterial({ ...asphaltPbr, color: 0xc2c9d2, roughness: 0.90, metalness: 0.02 }),
+    parkingMat:   new THREE.MeshStandardMaterial({ ...asphaltPbr, color: 0xa9b3c0, roughness: 0.90, metalness: 0.02 }),
     sidewalkMat:  new THREE.MeshStandardMaterial({ ...paverPbr, roughness: 0.88, metalness: 0.03 }),
     plazaMat:     new THREE.MeshStandardMaterial({ ...plazaPbr, roughness: 0.86, metalness: 0.03 }),
     grassMat:     new THREE.MeshStandardMaterial({ ...grassPbr, roughness: 0.95, metalness: 0.0 }),
     earthMat:     new THREE.MeshStandardMaterial({ ...earthPbr, roughness: 0.96, metalness: 0.0 }),
     gravelMat:    new THREE.MeshStandardMaterial({ ...gravelPbr, roughness: 0.95, metalness: 0.02 }),
     concreteMat:  new THREE.MeshStandardMaterial({ ...concPbr, roughness: 0.86, metalness: 0.04 }),
-    curbMat:      new THREE.MeshStandardMaterial({ color: 0xcbd3dd, roughness: 0.86 }),
+    curbMat:      new THREE.MeshStandardMaterial({ color: 0x9aa4b2, roughness: 0.84 }),
     paintMat:     new THREE.MeshStandardMaterial({ color: 0xf4f7fb, roughness: 0.72 }),
+    adaBlueMat:   new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.68, metalness: 0.04 }),
     rebarMat:     new THREE.MeshStandardMaterial({ color: 0x6b5344, roughness: 0.68, metalness: 0.64 }),
     pipeMat:      new THREE.MeshStandardMaterial({ color: 0x7e8a99, roughness: 0.65, metalness: 0.18 }),
     conduitMat:   new THREE.MeshStandardMaterial({ color: 0xb86f35, roughness: 0.56, metalness: 0.14 }),
@@ -833,20 +941,111 @@ async function mountHeroDigitalTwin() {
   urbanFinishGroup.add(entryPlaza);
   urbanItems.push({ obj: entryPlaza, t: 0.34 });
 
-  // Southeast Parking Apron strictly in Clinic-free SE zone (X in [4.5, 30.5], Z in [25.5, 41.5], topY = +0.07)
-  const parkingApron = buildRoundedParcelSidewalk(THREE, { w: 26, d: 16, radius: 1.5, thickness: 0.04, mat: extMats.parkingMat });
-  parkingApron.position.set(17.5, 0.0, 33.5);
+  // Marco 08: Integrated Southeast Clinic Parking Lot (Connected directly to East Ave X=42.2 via Driveway Apron!)
+  // Main asphalt parking court strictly in Clinic-free SE zone (X in [4.5, 31.2], Z in [25.2, 41.2], topY = +0.07)
+  const parkingApron = buildRoundedParcelSidewalk(THREE, { w: 26.7, d: 16.0, radius: 1.2, thickness: 0.04, mat: extMats.parkingMat });
+  parkingApron.position.set(17.85, 0.0, 33.2);
   urbanFinishGroup.add(parkingApron);
-  urbanItems.push({ obj: parkingApron, t: 0.44 });
+  urbanItems.push({ obj: parkingApron, t: 0.42 });
 
-  const parkingStripes = new THREE.Group();
-  urbanFinishGroup.add(parkingStripes);
-  for (let i = 0; i < 6; i++) {
-    const st = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.02, 5.2), extMats.paintMat);
-    st.position.set(7.8 + i * 3.2, 0.125, 36.2); // topY = +0.135 cleanly above parkingApron +0.07!
-    parkingStripes.add(st);
+  // Direct Asphalt + Concrete Driveway Curb-Cut connecting East Ave (X=42.2) into Parking Circulation Aisle (Z=33.1)!
+  const drivewayGroup = new THREE.Group();
+  drivewayGroup.name = 'SEParkingDriveway';
+  const drivewayRoad = new THREE.Mesh(new THREE.BoxGeometry(12.4, 0.05, 6.2), extMats.parkingMat);
+  drivewayRoad.position.set(37.0, 0.045, 33.1); // topY = +0.07 matching parkingApron seamlessly!
+  drivewayRoad.receiveShadow = true;
+  drivewayGroup.add(drivewayRoad);
+  // Concrete entrance ramp transition sloping cleanly down to East Ave curb (X=42.2)
+  const drivewayApron = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.06, 6.6), extMats.concreteMat);
+  drivewayApron.position.set(42.2, 0.005, 33.1);
+  drivewayApron.rotation.z = -0.07;
+  drivewayApron.receiveShadow = true;
+  drivewayGroup.add(drivewayApron);
+  // Connecting pedestrian sidewalk walkway linking ADA bays directly up to East Entry Plaza (Z in [8.0, 25.4])
+  const plazaWalkLink = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.05, 17.6), extMats.sidewalkMat);
+  plazaWalkLink.position.set(31.8, 0.055, 16.6); // topY = +0.08 matching EastEntryPlaza!
+  plazaWalkLink.receiveShadow = true;
+  drivewayGroup.add(plazaWalkLink);
+  urbanFinishGroup.add(drivewayGroup);
+  urbanItems.push({ obj: drivewayGroup, t: 0.45 });
+
+  // Instanced Parking Details: Crisp White Stall Lines, Center Divider, Arrows, Blue ADA Bays, Concrete Wheel Stops & Perimeter Curbs!
+  const parkingDetails = new THREE.Group();
+  parkingDetails.name = 'SEParkingMarkingsAndFurniture';
+  urbanFinishGroup.add(parkingDetails);
+  const _pd = new THREE.Object3D();
+
+  // 1) Painted white lines: 7 opposing bays per row (8 dividers X=7.6..30.0) framing ALL stalls + both blue ADA bays!
+  const lineSpecs = [];
+  for (let i = 0; i < 8; i++) {
+    const bx = 7.6 + i * 3.2;
+    lineSpecs.push([bx, 0.11, 37.8, 0.13, 0.018, 5.2]); // South row bays (Z in [35.2, 40.4])
+    lineSpecs.push([bx, 0.11, 28.4, 0.13, 0.018, 5.2]); // North row bays (Z in [25.8, 31.0])
   }
-  urbanItems.push({ obj: parkingStripes, t: 0.54 });
+  // Row end-caps (7 bays x 3.2m = 22.4m centered at X=18.8) & circulation centerline dashes
+  lineSpecs.push([18.8, 0.11, 40.42, 22.54, 0.018, 0.14]);
+  lineSpecs.push([18.8, 0.11, 25.78, 22.54, 0.018, 0.14]);
+  for (const ax of [10.0, 16.0, 22.0, 28.0, 34.5, 38.5]) {
+    lineSpecs.push([ax, 0.11, 33.1, 2.2, 0.018, 0.14]);
+  }
+  // Pedestrian crosswalk bar across parking driveway near sidewalk
+  for (let k = -2; k <= 2; k++) {
+    lineSpecs.push([39.6, 0.11, 33.1 + k * 1.05, 1.4, 0.018, 0.42]);
+  }
+  const pLineInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), extMats.paintMat, lineSpecs.length);
+  lineSpecs.forEach(([x, y, z, sx, sy, sz], i) => {
+    _pd.position.set(x, y, z); _pd.rotation.set(0, 0, 0); _pd.scale.set(sx, sy, sz); _pd.updateMatrix();
+    pLineInst.setMatrixAt(i, _pd.matrix);
+  });
+  parkingDetails.add(pLineInst);
+
+  // 2) Two Blue ADA Accessible Parking Stalls closest to Clinic Entry Plaza (North-East bays X=25.2 & X=28.4, Z=28.4)
+  const adaPadInst = new THREE.InstancedMesh(new THREE.BoxGeometry(2.85, 0.016, 4.9), extMats.adaBlueMat, 2);
+  [25.2, 28.4].forEach((ax, i) => {
+    _pd.position.set(ax, 0.095, 28.4); _pd.rotation.set(0, 0, 0); _pd.scale.set(1, 1, 1); _pd.updateMatrix();
+    adaPadInst.setMatrixAt(i, _pd.matrix);
+  });
+  parkingDetails.add(adaPadInst);
+
+  // 3) Precast Concrete Wheel Stops (bate-rodas) inside all 14 stalls (1 InstancedMesh!)
+  const stopSpecs = [];
+  for (let i = 0; i < 7; i++) {
+    const sx = 9.2 + i * 3.2;
+    stopSpecs.push([sx, 0.15, 39.8]); // South bays rear stop
+    stopSpecs.push([sx, 0.15, 26.4]); // North bays rear stop
+  }
+  const stopInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.85, 0.12, 0.22), extMats.concreteMat, stopSpecs.length);
+  stopInst.castShadow = true;
+  stopInst.receiveShadow = true;
+  stopSpecs.forEach(([x, y, z], i) => {
+    _pd.position.set(x, y, z); _pd.rotation.set(0, 0, 0); _pd.scale.set(1, 1, 1); _pd.updateMatrix();
+    stopInst.setMatrixAt(i, _pd.matrix);
+  });
+  parkingDetails.add(stopInst);
+
+  // 4) Perimeter Granite Curbs & Landscaped Planter Strips framing the Parking Lot cleanly
+  const pCurbSpecs = [
+    [17.85, 0.13, 41.25, 26.8, 0.14, 0.24], // South parking curb
+    [17.85, 0.13, 25.15, 26.8, 0.14, 0.24], // North parking curb
+    [ 4.45, 0.13, 33.20,  0.24, 0.14, 16.3], // West parking curb
+    [35.20, 0.13, 29.85,  8.2, 0.14, 0.24], // Driveway North curb
+    [35.20, 0.13, 36.35,  8.2, 0.14, 0.24]  // Driveway South curb
+  ];
+  const pCurbInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), extMats.curbMat, pCurbSpecs.length);
+  pCurbInst.receiveShadow = true;
+  pCurbSpecs.forEach(([x, y, z, sx, sy, sz], i) => {
+    _pd.position.set(x, y, z); _pd.rotation.set(0, 0, 0); _pd.scale.set(sx, sy, sz); _pd.updateMatrix();
+    pCurbInst.setMatrixAt(i, _pd.matrix);
+  });
+  parkingDetails.add(pCurbInst);
+
+  // Subtle green planter bed buffer along South edge of parking court
+  const parkingPlanter = new THREE.Mesh(new THREE.BoxGeometry(26.4, 0.08, 1.4), extMats.grassMat);
+  parkingPlanter.position.set(17.85, 0.08, 42.15);
+  parkingPlanter.receiveShadow = true;
+  parkingDetails.add(parkingPlanter);
+
+  urbanItems.push({ obj: parkingDetails, t: 0.52 });
 
   // Surface elevation layer registry for automated Z-fighting separation validation
   const surfaceLayers = [
@@ -860,18 +1059,19 @@ async function mountHeroDigitalTwin() {
     { id: 'FinishedParcelBase', topY:  0.02,  minX: -37.5, maxX: 38.5, minZ: -47.0, maxZ: 49.0, isActive: (d) => d >= 405 },
     { id: 'FinishedLawns',      topY:  0.08,  minX: -37.1, maxX: 34.5, minZ: -46.6, maxZ: -41.8, isActive: (d) => d >= 412 },
     { id: 'EastEntryPlaza',     topY:  0.08,  minX:  29.4, maxX: 37.4, minZ: -14.0, maxZ:  8.0,  isActive: (d) => d >= 418 },
-    { id: 'SEParkingApron',     topY:  0.07,  minX:   4.5, maxX: 30.5, minZ:  25.5, maxZ: 41.5,  isActive: (d) => d >= 421 },
-    { id: 'SEParkingStripes',   topY:  0.135, minX:   7.7, maxX: 24.0, minZ:  33.6, maxZ: 38.8,  isActive: (d) => d >= 425 }
+    { id: 'SEParkingApron',     topY:  0.07,  minX:   4.5, maxX: 31.2, minZ:  25.2, maxZ: 41.2,  isActive: (d) => d >= 421 },
+    { id: 'SEParkingAdaPads',   topY:  0.103, minX:  23.7, maxX: 29.9, minZ:  25.9, maxZ: 30.9,  isActive: (d) => d >= 424 },
+    { id: 'SEParkingStripes',   topY:  0.119, minX:   7.5, maxX: 28.0, minZ:  25.7, maxZ: 40.5,  isActive: (d) => d >= 424 }
   ];
 
   /* ==========================================================================
-     CAMERA CONTROLLER (Desktop Mouse + iPhone 1-Finger Orbit & 2-Finger Pinch-Zoom)
+     CAMERA CONTROLLER (Marco 08 Tight Clinic Framing + Full Mouse/Touch Support)
      ========================================================================== */
   const CAM_PRESETS = {
-    cine:   { theta: 0.96, phi: 1.19, radius: 108, target: [3, 4.2, 4],   drift: true },
-    hero:   { theta: 0.98, phi: 1.20, radius: 104, target: [3, 4.2, 4],   drift: false },
-    aerial: { theta: 0.78, phi: 0.74, radius: 128, target: [2, 2.0, 4],   drift: false },
-    facade: { theta: 1.38, phi: 1.28, radius: 68,  target: [10, 4.8, 2],  drift: false }
+    cine:   { theta: 0.94, phi: 1.17, radius: 100, target: [3, 4.5, 2],  drift: true },
+    hero:   { theta: 0.96, phi: 1.18, radius: 98,  target: [3, 4.5, 2],  drift: false },
+    aerial: { theta: 0.78, phi: 0.74, radius: 124, target: [2, 2.0, 4],  drift: false },
+    facade: { theta: 1.34, phi: 1.26, radius: 64,  target: [10, 4.8, 2], drift: false }
   };
 
   let activePreset = 'cine';
@@ -1115,7 +1315,10 @@ async function mountHeroDigitalTwin() {
       timelineRange.style.setProperty('--dt-fill', `${pct}%`);
     }
 
-    shadowDirty = true;
+    if (Math.abs(d - lastShadowDay) >= 0.35) {
+      shadowDirty = true;
+      lastShadowDay = d;
+    }
     needsRender = true;
   }
 
@@ -1125,6 +1328,9 @@ async function mountHeroDigitalTwin() {
   const _sunUp = new THREE.Vector3();
   const _worldUp = new THREE.Vector3(0, 1, 0);
   let lastSolarSample = null;
+  let lastShadowDay = -999;
+  let lastShadowHour = -999;
+  let contextLostCount = 0;
 
   function snapSunShadowOrigin(dirVec, dist = 165) {
     _sunDir.copy(dirVec).normalize();
@@ -1154,22 +1360,23 @@ async function mountHeroDigitalTwin() {
     if (!solarEnabled) {
       snapSunShadowOrigin(new THREE.Vector3(0.56, 0.74, 0.36), 165);
       sun.color.setHex(0xffffff);
-      sun.intensity = 1.50;
-      hemi.color.setHex(0xf8fafd);
-      hemi.groundColor.setHex(0xb4bec9);
-      hemi.intensity = 1.24;
-      fillLight.intensity = 0.62;
+      sun.intensity = 1.95;
+      hemi.color.setHex(0xf0f6fc);
+      hemi.groundColor.setHex(0x8996a6);
+      hemi.intensity = 0.92;
+      fillLight.intensity = 0.38;
 
-      skyDome.material.uniforms.uZenith.value.setHex(0x9ebcd9);
-      skyDome.material.uniforms.uHorizon.value.setHex(0xedf2f7);
-      skyDome.material.uniforms.uGround.value.setHex(0xe2e8ef);
+      skyDome.material.uniforms.uZenith.value.setHex(0x88acd4);
+      skyDome.material.uniforms.uHorizon.value.setHex(0xe5ecf4);
+      skyDome.material.uniforms.uGround.value.setHex(0xd6dfe8);
       skyDome.material.uniforms.uSunDir.value.set(0.56, 0.74, 0.36).normalize();
       skyDome.material.uniforms.uSunCol.value.setHex(0xffffff);
-      scene.fog.color.setHex(0xebf0f6);
+      scene.fog.color.setHex(0xe4ebf3);
 
       if (solarTimeEl) solarTimeEl.textContent = I18N.solarOff;
       if (geoTextEl) geoTextEl.textContent = I18N.geoBadge;
       shadowDirty = true;
+      lastShadowHour = -999;
       needsRender = true;
       return;
     }
@@ -1182,27 +1389,28 @@ async function mountHeroDigitalTwin() {
     const altNorm = Math.max(0, Math.min(1, (Math.sin(sp.alt) - 0.11) / 0.76));
     const isAfternoon = solarHour >= 12.2;
 
-    const lowSunCol = new THREE.Color(isAfternoon ? 0xffcfa3 : 0xffdbb8);
-    const highSunCol = new THREE.Color(0xfffcf6);
+    // Marco 08: Stronger directional key vs cooler ambient bounce for architectural relief & depth!
+    const lowSunCol = new THREE.Color(isAfternoon ? 0xffc796 : 0xffd5ad);
+    const highSunCol = new THREE.Color(0xfffbf4);
     sun.color.copy(lowSunCol).lerp(highSunCol, Math.pow(altNorm, 0.65));
-    sun.intensity = 1.30 + 0.90 * altNorm;
+    sun.intensity = 1.65 + 0.95 * altNorm;
 
-    const lowZenith = new THREE.Color(isAfternoon ? 0x6c8db5 : 0x769ac4);
-    const highZenith = new THREE.Color(0x88b0d8);
-    const lowHorizon = new THREE.Color(isAfternoon ? 0xf2dfd0 : 0xf4e7da);
-    const highHorizon = new THREE.Color(0xeaf0f6);
+    const lowZenith = new THREE.Color(isAfternoon ? 0x5c7fa8 : 0x678cb8);
+    const highZenith = new THREE.Color(0x78a1cc);
+    const lowHorizon = new THREE.Color(isAfternoon ? 0xead5c4 : 0xede0d3);
+    const highHorizon = new THREE.Color(0xe1e9f2);
 
     const zenithCol = lowZenith.clone().lerp(highZenith, altNorm);
     const horizonCol = lowHorizon.clone().lerp(highHorizon, Math.pow(altNorm, 0.65));
 
-    hemi.color.copy(zenithCol).lerp(new THREE.Color(0xffffff), 0.65);
-    hemi.groundColor.setHex(0xa8b1bc);
-    hemi.intensity = 0.85 + 0.32 * altNorm;
-    fillLight.intensity = 0.38 + 0.18 * altNorm;
+    hemi.color.copy(zenithCol).lerp(new THREE.Color(0xffffff), 0.52);
+    hemi.groundColor.setHex(0x7d8a9a);
+    hemi.intensity = 0.62 + 0.26 * altNorm;
+    fillLight.intensity = 0.22 + 0.14 * altNorm;
 
     skyDome.material.uniforms.uZenith.value.copy(zenithCol);
     skyDome.material.uniforms.uHorizon.value.copy(horizonCol);
-    skyDome.material.uniforms.uGround.value.copy(horizonCol).multiplyScalar(0.95);
+    skyDome.material.uniforms.uGround.value.copy(horizonCol).multiplyScalar(0.92);
     skyDome.material.uniforms.uSunDir.value.set(sp.x, sp.y, sp.z).normalize();
     skyDome.material.uniforms.uSunCol.value.copy(sun.color);
     scene.fog.color.copy(horizonCol);
@@ -1215,7 +1423,10 @@ async function mountHeroDigitalTwin() {
     if (solarTimeEl) solarTimeEl.textContent = `${formatHour(solarHour)} · ${sp.altDeg}°`;
     if (geoTextEl) geoTextEl.textContent = `Brasília · Az ${sp.azGeoDeg}° · El ${sp.altDeg}°`;
 
-    shadowDirty = true;
+    if (Math.abs(solarHour - lastShadowHour) >= 0.04) {
+      shadowDirty = true;
+      lastShadowHour = solarHour;
+    }
     needsRender = true;
   }
 
@@ -1256,6 +1467,7 @@ async function mountHeroDigitalTwin() {
     currentDay = 0;
     simTime = 0;
     if (solarAuto) solarHour = 7.25;
+    shadowDirty = true;
     apply4DState(0);
     applySolarLighting();
     playing = true;
@@ -1269,6 +1481,7 @@ async function mountHeroDigitalTwin() {
 
   timelineRange?.addEventListener('input', () => {
     playing = false;
+    shadowDirty = true;
     apply4DState(Number(timelineRange.value));
     applySolarLighting();
     syncHudState();
@@ -1276,6 +1489,7 @@ async function mountHeroDigitalTwin() {
 
   solarToggleBtn?.addEventListener('click', () => {
     solarEnabled = !solarEnabled;
+    shadowDirty = true;
     applySolarLighting();
     syncHudState();
   });
@@ -1290,6 +1504,7 @@ async function mountHeroDigitalTwin() {
     solarEnabled = true;
     solarAuto = false;
     solarHour = Number(solarRange.value);
+    shadowDirty = true;
     applySolarLighting();
     syncHudState();
   });
@@ -1297,6 +1512,7 @@ async function mountHeroDigitalTwin() {
   /* ---------- Adaptive Resolution Hysteresis & Main Render Loop ---------- */
   let isVisible = true;
   let auditFrozen = false;
+  let contextLost = false;
   let rafId = null;
   let lastTs = 0;
   let lastShadowTs = 0;
@@ -1320,8 +1536,8 @@ async function mountHeroDigitalTwin() {
       highFpsStreak = 0;
       if (lowFpsStreak >= 2) {
         lowFpsStreak = 0;
-        if (profile.shadowIntervalMs < 180) {
-          profile.shadowIntervalMs = Math.min(200, profile.shadowIntervalMs + 45);
+        if (profile.shadowIntervalMs < 200) {
+          profile.shadowIntervalMs = Math.min(220, profile.shadowIntervalMs + 45);
         } else if (profile.currentDpr > profile.minDpr) {
           profile.currentDpr = Math.max(profile.minDpr, +(profile.currentDpr - 0.15).toFixed(2));
           renderer.setPixelRatio(profile.currentDpr);
@@ -1347,7 +1563,7 @@ async function mountHeroDigitalTwin() {
   }
 
   function renderFrame(ts) {
-    if (!isVisible || document.hidden || auditFrozen) {
+    if (!isVisible || document.hidden || auditFrozen || contextLost) {
       rafId = null;
       return;
     }
@@ -1375,17 +1591,16 @@ async function mountHeroDigitalTwin() {
         solarHour += dt * 0.65 * speed;
         if (solarHour > 17.35) solarHour = 6.65;
         applySolarLighting();
-      } else if (solarEnabled) {
-        applySolarLighting();
       }
     }
 
     const presetCfg = CAM_PRESETS[activePreset];
     if (presetCfg?.drift && !userOverrodeCamera && !profile.reduced) {
+      // Marco 08: Refined gentle drift keeping the Clinic tightly framed (never drifting onto empty street corners!)
       cineClock += dt;
-      camGoal.theta = presetCfg.theta + Math.sin(cineClock * 0.17) * 0.16;
-      camGoal.phi = presetCfg.phi + Math.sin(cineClock * 0.12) * 0.03;
-      camGoal.radius = presetCfg.radius + Math.sin(cineClock * 0.10) * 3.5;
+      camGoal.theta = presetCfg.theta + Math.sin(cineClock * 0.16) * 0.10;
+      camGoal.phi = presetCfg.phi + Math.sin(cineClock * 0.11) * 0.024;
+      camGoal.radius = presetCfg.radius + Math.sin(cineClock * 0.09) * 2.4;
       needsRender = true;
     }
 
@@ -1436,27 +1651,73 @@ async function mountHeroDigitalTwin() {
     }
   }
 
+  function stopLoop() {
+    if (rafId != null) {
+      cancelAnimationFrame(rafId);
+      window.clearTimeout(rafId);
+      rafId = null;
+    }
+  }
+
   function startLoop() {
-    if (rafId == null && isVisible && !document.hidden && !auditFrozen) {
+    if (rafId == null && isVisible && !document.hidden && !auditFrozen && !contextLost) {
       lastTs = 0;
       rafId = requestAnimationFrame(renderFrame);
     }
   }
 
-  if ('IntersectionObserver' in window) {
-    const io = new IntersectionObserver(
-      (entries) => {
-        isVisible = entries.some((e) => e.isIntersecting);
-        if (isVisible) startLoop();
-      },
-      { rootMargin: '120px 0px', threshold: 0.01 }
-    );
-    io.observe(rootEl);
-  }
+  // WebGL context loss & restoration resilience
+  dom.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    contextLost = true;
+    contextLostCount++;
+    stopLoop();
+  }, false);
 
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && isVisible) startLoop();
-  });
+  dom.addEventListener('webglcontextrestored', () => {
+    contextLost = false;
+    shadowDirty = true;
+    needsRender = true;
+    apply4DState(currentDay);
+    applySolarLighting();
+    renderImmediate();
+    startLoop();
+  }, false);
+
+  // Coordinate Hero WebGL lifecycle centrally (priority 1 above-the-fold, zero contention when scrolling to Map 4D!)
+  if (window.__OPUS_COORDINATOR__) {
+    window.__OPUS_COORDINATOR__.register('hero', {
+      element: rootEl,
+      priority: 1,
+      onActiveChange: (active) => {
+        isVisible = active;
+        if (active) startLoop();
+        else stopLoop();
+      },
+      dispose: () => {
+        stopLoop();
+        disposeSceneResources(scene);
+        renderer.dispose();
+        try { renderer.forceContextLoss(); } catch { /* ignore */ }
+      }
+    });
+  } else {
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver(
+        (entries) => {
+          isVisible = entries.some((e) => e.isIntersecting);
+          if (isVisible) startLoop();
+          else stopLoop();
+        },
+        { rootMargin: '120px 0px', threshold: 0.01 }
+      );
+      io.observe(rootEl);
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && isVisible) startLoop();
+      else stopLoop();
+    });
+  }
 
   const handleResize = () => {
     const w = Math.max(280, container.clientWidth);
@@ -1661,7 +1922,7 @@ async function mountHeroDigitalTwin() {
     getStats() {
       return {
         threeRevision: THREE.REVISION,
-        mode: 'AUTODESK_TANDEM_MARCO04_FULL_GLB',
+        mode: 'AUTODESK_TANDEM_MARCO07_08_INSTANCED_MESHOPT',
         profile: profile.name,
         dpr: profile.currentDpr,
         nativeDpr: profile.nativeDpr,
@@ -1677,8 +1938,11 @@ async function mountHeroDigitalTwin() {
         geometries: renderer.info.memory.geometries,
         textures: renderer.info.memory.textures,
         gpuMemory: estimateSceneGpuMemory(scene, renderer, profile.shadowSize),
-        loadTiming: { tier1Ms, allAssetsMs },
+        loadTiming: { tier1Ms, allAssetsMs, clinicWorkerDecodeMs, clinicUsedWorker },
         tierStatus: m04Controller.tierStatus,
+        webgpuProbe: webgpuProbeResult,
+        coordinatorState: window.__OPUS_COORDINATOR__?.getDiagnostics?.() || null,
+        contextLostCount,
         measuredFps,
         groups: scene.children.map((c) => c.name).filter(Boolean),
         realGlbAssetsCount: m04Controller.loadedAssetsMeta.length + 2,
@@ -1707,6 +1971,11 @@ async function mountHeroDigitalTwin() {
   apply4DState(currentDay);
   applySolarLighting();
   syncHudState();
+
+  // Marco 07: Pre-compile Tier 1 shaders asynchronously on parallel-compile GPUs (avoids sync stall on software renderers)
+  if (typeof renderer.compileAsync === 'function' && renderer.extensions?.has?.('KHR_parallel_shader_compile')) {
+    try { await renderer.compileAsync(scene, camera); } catch { /* fallback to standard first-frame compile */ }
+  }
   renderImmediate();
 
   if (loadingEl) loadingEl.classList.add('is-hidden');
