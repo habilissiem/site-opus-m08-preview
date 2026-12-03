@@ -694,7 +694,7 @@ export function buildRoundedParcelSidewalk(THREE, { w, d, radius = 4.2, thicknes
  * rounded corner sidewalks with accessibility ramps & tactile paving, crosswalks,
  * gooseneck LED streetlamps, signage, and live controllable traffic lights.
  */
-export function buildUrbanRoadNetwork(THREE, mats) {
+export function buildUrbanRoadNetwork(THREE, mats, { includeProceduralSignals = true } = {}) {
   const group = new THREE.Group();
   group.name = 'RoadAndMobilityNetwork';
 
@@ -824,46 +824,47 @@ export function buildUrbanRoadNetwork(THREE, mats) {
   });
   group.add(stripeInst);
 
-  // 5. Controllable Intersection Traffic Lights (Semáforos com Pórtico Curvo)
+  // 5. Controllable Intersection Traffic Lights (skipped when Marco 04 real CC0 GLB traffic signals are mounted)
   const tlControllers = [];
-  const tlCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 0, 0),
-    new THREE.Vector3(0, 5.1, 0),
-    new THREE.Vector3(0.45, 5.75, 0),
-    new THREE.Vector3(3.4, 5.75, 0)
-  ]);
-  const tlMastGeo = new THREE.TubeGeometry(tlCurve, 18, 0.095, 8, false);
-  const lensGeo = new THREE.CircleGeometry(0.11, 12);
+  if (includeProceduralSignals) {
+    const tlCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0, 5.1, 0),
+      new THREE.Vector3(0.45, 5.75, 0),
+      new THREE.Vector3(3.4, 5.75, 0)
+    ]);
+    const tlMastGeo = new THREE.TubeGeometry(tlCurve, 18, 0.095, 8, false);
+    const lensGeo = new THREE.CircleGeometry(0.11, 12);
 
-  function spawnTrafficLight(x, z, rotY, axis) {
-    const tl = new THREE.Group();
-    tl.position.set(x, 0.04, z);
-    tl.rotation.y = rotY;
-    const mast = new THREE.Mesh(tlMastGeo, darkSteelMat);
-    mast.castShadow = true;
-    tl.add(mast);
+    function spawnTrafficLight(x, z, rotY, axis) {
+      const tl = new THREE.Group();
+      tl.position.set(x, 0.04, z);
+      tl.rotation.y = rotY;
+      const mast = new THREE.Mesh(tlMastGeo, darkSteelMat);
+      mast.castShadow = true;
+      tl.add(mast);
 
-    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.36, 1.02, 0.32), darkSteelMat);
-    housing.position.set(2.8, 5.45, 0);
-    housing.castShadow = true;
-    tl.add(housing);
+      const housing = new THREE.Mesh(new THREE.BoxGeometry(0.36, 1.02, 0.32), darkSteelMat);
+      housing.position.set(2.8, 5.45, 0);
+      housing.castShadow = true;
+      tl.add(housing);
 
-    const redMat = new THREE.MeshBasicMaterial({ color: 0x3b0a0a });
-    const ambMat = new THREE.MeshBasicMaterial({ color: 0x3b2c0a });
-    const grnMat = new THREE.MeshBasicMaterial({ color: 0x0a3b1c });
-    const redL = new THREE.Mesh(lensGeo, redMat); redL.position.set(2.8, 5.75, 0.17);
-    const ambL = new THREE.Mesh(lensGeo, ambMat); ambL.position.set(2.8, 5.45, 0.17);
-    const grnL = new THREE.Mesh(lensGeo, grnMat); grnL.position.set(2.8, 5.15, 0.17);
-    tl.add(redL, ambL, grnL);
-    group.add(tl);
-    tlControllers.push({ axis, redMat, ambMat, grnMat });
+      const redMat = new THREE.MeshBasicMaterial({ color: 0x3b0a0a });
+      const ambMat = new THREE.MeshBasicMaterial({ color: 0x3b2c0a });
+      const grnMat = new THREE.MeshBasicMaterial({ color: 0x0a3b1c });
+      const redL = new THREE.Mesh(lensGeo, redMat); redL.position.set(2.8, 5.75, 0.17);
+      const ambL = new THREE.Mesh(lensGeo, ambMat); ambL.position.set(2.8, 5.45, 0.17);
+      const grnL = new THREE.Mesh(lensGeo, grnMat); grnL.position.set(2.8, 5.15, 0.17);
+      tl.add(redL, ambL, grnL);
+      group.add(tl);
+      tlControllers.push({ axis, redMat, ambMat, grnMat });
+    }
+
+    spawnTrafficLight(41.5, 51.6, 0, 'NS');
+    spawnTrafficLight(56.5, 66.4, Math.PI, 'NS');
+    spawnTrafficLight(41.5, 66.4, -Math.PI / 2, 'EW');
+    spawnTrafficLight(56.5, 51.6, Math.PI / 2, 'EW');
   }
-
-  // Place 4 synchronized traffic light gantries at main intersection (49, 59)
-  spawnTrafficLight(41.5, 51.6, 0, 'NS');
-  spawnTrafficLight(56.5, 66.4, Math.PI, 'NS');
-  spawnTrafficLight(41.5, 66.4, -Math.PI / 2, 'EW');
-  spawnTrafficLight(56.5, 51.6, Math.PI / 2, 'EW');
 
   function setTrafficSignals(nsState, ewState) {
     for (const c of tlControllers) {

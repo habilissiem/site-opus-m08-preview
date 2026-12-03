@@ -173,6 +173,7 @@ export function createContactAoPlane(THREE, width, depth, opacity = 0.24) {
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = 0.015;
   mesh.userData.noTandemEdges = true;
+  mesh.userData.isContactAo = true;
   mesh.raycast = () => {};
   return mesh;
 }
@@ -508,3 +509,329 @@ export function buildTandemContextMassing(THREE, specs, edgeMaterial) {
 
   return group;
 }
+
+/**
+ * Category-aware Autodesk Tandem PBR material calibration for Marco 04 real CC0 GLBs.
+ * Guarantees neutral architectural/engineering cohesion (no cartoon neon, no purple site props,
+ * no multi-pass transmission stalls on mobile Safari).
+ */
+function calibrateCategoryMaterial(THREE, mat, category, maxAniso = 8) {
+  if (!mat) return;
+  const texKeys = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap'];
+  for (const k of texKeys) {
+    const t = mat[k];
+    if (t && t.isTexture) {
+      t.anisotropy = Math.min(maxAniso, 8);
+      t.generateMipmaps = true;
+      t.minFilter = THREE.LinearMipmapLinearFilter;
+      t.magFilter = THREE.LinearFilter;
+      t.needsUpdate = true;
+    }
+  }
+
+  const nm = (mat.name || '').toLowerCase();
+
+  // Strip heavy KHR_materials_transmission globally for mobile WebGL / iPhone Safari stability
+  if (mat.transmission > 0 || nm.includes('glazing') || nm.includes('glass') || nm.includes('window') || nm.includes('windscreen') || nm.includes('windshield')) {
+    mat.transmission = 0;
+    if (category === 'vehicle' || category === 'machinery') {
+      mat.transparent = true;
+      mat.opacity = 0.62;
+      mat.roughness = 0.14;
+      mat.metalness = 0.25;
+      mat.color?.setHex(0x3a4d60);
+      mat.envMapIntensity = 1.25;
+      mat.depthWrite = false;
+    } else {
+      mat.transparent = true;
+      mat.opacity = 0.56;
+      mat.roughness = 0.12;
+      mat.metalness = 0.22;
+      mat.envMapIntensity = 1.25;
+      mat.depthWrite = false;
+      if (mat.color) mat.color.lerp(new THREE.Color(0x526d86), 0.35);
+    }
+    mat.needsUpdate = true;
+    return;
+  }
+
+  if (category === 'foliage') {
+    const isLeaf = nm.includes('leaf') || nm.includes('leaves') || nm.includes('foliage') || nm.includes('frond') || nm.includes('palm') || !!mat.alphaMap || (mat.map && mat.transparent);
+    if (isLeaf) {
+      mat.transparent = false;
+      mat.alphaTest = 0.38;
+      mat.side = THREE.DoubleSide;
+      mat.roughness = 0.84;
+      mat.metalness = 0.0;
+      mat.envMapIntensity = 0.55;
+      // Slightly soften hyper-saturated CG green toward refined Brasília botanical olive-green
+      if (mat.color) mat.color.lerp(new THREE.Color(0x6e8564), 0.22);
+    } else {
+      mat.roughness = 0.92;
+      mat.metalness = 0.0;
+      mat.envMapIntensity = 0.50;
+    }
+    mat.needsUpdate = true;
+    return;
+  }
+
+  if (category === 'entourage') {
+    // Classic Autodesk Tandem / Revit architectural cool-slate scale figure (readable on pale concrete plazas)
+    mat.color?.setHex(0x5c6b7e);
+    mat.roughness = 0.72;
+    mat.metalness = 0.04;
+    mat.envMapIntensity = 0.72;
+    mat.needsUpdate = true;
+    return;
+  }
+
+  if (category === 'machinery') {
+    // Subdued industrial CAT/Liebherr ochre & engineering slate (never cartoon plastic)
+    if (mat.color) {
+      const hsl = {};
+      mat.color.getHSL(hsl);
+      if (hsl.s > 0.45) {
+        mat.color.setHSL(hsl.h, Math.min(0.62, hsl.s * 0.78), Math.min(0.56, Math.max(0.28, hsl.l)));
+      }
+    }
+    mat.roughness = Math.max(0.40, mat.roughness ?? 0.52);
+    mat.metalness = Math.min(0.55, mat.metalness ?? 0.25);
+    mat.envMapIntensity = 0.90;
+    mat.needsUpdate = true;
+    return;
+  }
+
+  if (category === 'facility') {
+    // Neutralize bright site-cabin / container saturation so props sit cleanly in Tandem palette
+    if (mat.color) {
+      const hsl = {};
+      mat.color.getHSL(hsl);
+      if (hsl.s > 0.32) {
+        mat.color.setHSL(hsl.h, hsl.s * 0.48, Math.max(0.28, Math.min(0.76, hsl.l)));
+      }
+    }
+    mat.roughness = Math.max(0.46, mat.roughness ?? 0.64);
+    mat.envMapIntensity = 0.82;
+    mat.needsUpdate = true;
+    return;
+  }
+
+  if (category === 'building') {
+    // Subtle architectural desaturation on vivid awnings/accents so surrounding buildings never overpower CLINIC_PROTECTED
+    if (mat.color) {
+      const hsl = {};
+      mat.color.getHSL(hsl);
+      if (hsl.s > 0.42 && (hsl.h < 0.08 || hsl.h > 0.92)) {
+        mat.color.setHex(0x4b5868); // Calibrate vivid red awnings to architectural slate
+      }
+    }
+    mat.roughness = Math.max(0.36, mat.roughness ?? 0.72);
+    mat.envMapIntensity = 0.85;
+    mat.needsUpdate = true;
+    return;
+  }
+
+  if (category === 'infra') {
+    if (nm.includes('concrete') || nm.includes('barrier')) {
+      // Slightly lighten heavily weathered Poly Haven concrete toward clean urban precast
+      mat.color?.lerp(new THREE.Color(0xd2d7de), 0.35);
+    }
+    mat.roughness = Math.max(0.36, mat.roughness ?? 0.70);
+    mat.envMapIntensity = 0.85;
+    mat.needsUpdate = true;
+    return;
+  }
+
+  // Default (vehicle, furniture, logistics)
+  mat.roughness = Math.max(0.24, mat.roughness ?? 0.55);
+  mat.envMapIntensity = category === 'vehicle' ? 1.08 : 0.85;
+  mat.needsUpdate = true;
+}
+
+/**
+ * Loads a verified CC0 external GLB asset for Marco 04 with exact metric grounding (minY = 0),
+ * category-specific Autodesk Tandem PBR calibration, optional contact AO decal, and selective dihedral edges.
+ */
+export async function loadTandemGlbAsset(THREE, GLTFLoader, url, {
+  name = 'M04_GLB',
+  category = 'building',
+  maxAniso = 8,
+  anchor = 'center', // 'center' | 'rawXZ' (preserves pole origin for mast-arm traffic lights)
+  scale = 1.0,
+  addEdges = true,
+  edgeThreshold = 30,
+  edgeMaterial = null,
+  maxEdgeTris = 26000,
+  contactAo = false,
+  contactAoOpacity = 0.20,
+  castShadow = true
+} = {}) {
+  const loader = new GLTFLoader();
+  const gltf = await loader.loadAsync(url);
+  const raw = gltf.scene;
+  raw.updateMatrixWorld(true);
+
+  if (scale !== 1.0) {
+    raw.scale.setScalar(scale);
+    raw.updateMatrixWorld(true);
+  }
+
+  const box = new THREE.Box3().setFromObject(raw);
+  const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+
+  if (anchor === 'rawXZ') {
+    raw.position.y -= box.min.y;
+  } else {
+    raw.position.set(-center.x, -box.min.y, -center.z);
+  }
+
+  const seenMats = new Set();
+  let triCount = 0;
+  let meshCount = 0;
+
+  raw.traverse((obj) => {
+    if (!obj.isMesh) return;
+    meshCount++;
+    const g = obj.geometry;
+    triCount += g.index ? g.index.count / 3 : (g.attributes.position?.count || 0) / 3;
+
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const m of mats) {
+      if (m && !seenMats.has(m)) {
+        seenMats.add(m);
+        calibrateCategoryMaterial(THREE, m, category, maxAniso);
+      }
+    }
+
+    const isGlass = !Array.isArray(obj.material) && obj.material?.transparent && obj.material?.opacity < 0.85;
+    obj.castShadow = castShadow && !isGlass;
+    obj.receiveShadow = true;
+    if (category === 'foliage' || category === 'entourage') {
+      obj.userData.noTandemEdges = true;
+    }
+  });
+
+  const root = new THREE.Group();
+  root.name = name;
+  root.add(raw);
+
+  if (contactAo) {
+    root.add(createContactAoPlane(THREE, size.x + 1.8, size.z + 1.8, contactAoOpacity));
+  }
+
+  if (addEdges && category !== 'foliage' && category !== 'entourage') {
+    applyTandemEdges(THREE, raw, {
+      thresholdAngle: edgeThreshold,
+      edgeMaterial: edgeMaterial || createTandemEdgeMaterial(THREE, { opacity: 0.24, nearFade: 55, farFade: 185, minOpacity: 0.07 }),
+      maxTrisPerMesh: maxEdgeTris
+    });
+  }
+
+  return {
+    group: root,
+    meta: {
+      name,
+      category,
+      size: [+size.x.toFixed(2), +size.y.toFixed(2), +size.z.toFixed(2)],
+      meshes: meshCount,
+      triangles: Math.round(triCount)
+    }
+  };
+}
+
+/**
+ * Clones a loaded Tandem GLB asset while sharing 100% of underlying GPU BufferGeometry & Texture memory.
+ * Optionally tints metallic/painted body materials (useful for diverse vehicle fleet or container finishes).
+ */
+export function cloneTandemAsset(THREE, templateGroup, {
+  name = null,
+  bodyTintHex = null,
+  castShadow = null
+} = {}) {
+  const clone = templateGroup.clone(true);
+  if (name) clone.name = name;
+
+  if (bodyTintHex != null || castShadow != null) {
+    const tintColor = bodyTintHex != null ? new THREE.Color(bodyTintHex) : null;
+    const matMap = new Map();
+    clone.traverse((obj) => {
+      if (!obj.isMesh) return;
+      if (castShadow != null) {
+        const isGlass = !Array.isArray(obj.material) && obj.material?.transparent && obj.material?.opacity < 0.85;
+        obj.castShadow = castShadow && !isGlass;
+      }
+      if (tintColor && obj.material && !Array.isArray(obj.material)) {
+        const m = obj.material;
+        const nm = (m.name || '').toLowerCase();
+        const isPaint = nm.includes('body') || nm.includes('paint') || nm.includes('coat') || nm.includes('car') || nm.includes('exterior') || nm.includes('metal_panel') || nm.includes('corrugated');
+        if (isPaint && !m.transparent) {
+          if (!matMap.has(m)) {
+            const mc = m.clone();
+            mc.color.copy(tintColor);
+            matMap.set(m, mc);
+          }
+          obj.material = matMap.get(m);
+        }
+      }
+    });
+  }
+
+  return clone;
+}
+
+/**
+ * Estimates total GPU VRAM footprint (in MB) across unique geometries, decoded RGBA textures (with mipmaps),
+ * and active WebGL shadow maps — essential for honest iPhone Safari GPU budget engineering.
+ */
+export function estimateSceneGpuMemory(scene, renderer, shadowMapSize = 2048) {
+  const geos = new Set();
+  const texs = new Set();
+
+  scene.traverse((obj) => {
+    if (obj.geometry) geos.add(obj.geometry);
+    if (obj.material) {
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (!m) continue;
+        for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap']) {
+          if (m[k] && m[k].isTexture) texs.add(m[k]);
+        }
+      }
+    }
+  });
+
+  let geoBytes = 0;
+  for (const g of geos) {
+    for (const attr of Object.values(g.attributes || {})) {
+      if (attr?.array?.byteLength) geoBytes += attr.array.byteLength;
+    }
+    if (g.index?.array?.byteLength) geoBytes += g.index.array.byteLength;
+  }
+
+  let texBytes = 0;
+  for (const t of texs) {
+    const img = t.image;
+    const w = img?.width || img?.naturalWidth || 256;
+    const h = img?.height || img?.naturalHeight || 256;
+    const mipFactor = t.generateMipmaps === false ? 1.0 : 1.333;
+    texBytes += w * h * 4 * mipFactor;
+  }
+
+  // Shadow map (depth 32-bit float) + PMREM cubemap (~2 MB) + MSAA framebuffer
+  const shadowBytes = shadowMapSize * shadowMapSize * 4;
+  const fbW = renderer?.domElement?.width || 1280;
+  const fbH = renderer?.domElement?.height || 720;
+  const fbBytes = fbW * fbH * 4 * 4; // color + MSAA + depth estimate
+  const totalBytes = geoBytes + texBytes + shadowBytes + fbBytes + 2 * 1024 * 1024;
+
+  return {
+    uniqueGeometries: geos.size,
+    uniqueTextures: texs.size,
+    geometryMB: +(geoBytes / (1024 * 1024)).toFixed(2),
+    texturesMB: +(texBytes / (1024 * 1024)).toFixed(2),
+    shadowAndFbMB: +((shadowBytes + fbBytes + 2 * 1024 * 1024) / (1024 * 1024)).toFixed(2),
+    estimatedTotalVramMB: +(totalBytes / (1024 * 1024)).toFixed(2)
+  };
+}
+

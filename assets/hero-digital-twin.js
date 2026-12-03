@@ -1,19 +1,16 @@
 /**
- * SyncBuild 4D — Autodesk Tandem Technical Digital Twin (Marcos 02 & 03 PoC)
+ * SyncBuild 4D — Autodesk Tandem Technical Digital Twin (Marcos 04 & 05 — Full Hybrid Real-GLB Scene)
  *
  * Protected Core (100% UNMODIFIED):
  * - `CLINIC_PROTECTED` preserves the federated IFC binary (`assets/data/clinica-4d.s4db`),
  *   all vertices, indices, colors, materials, UVs, transform, and 4D schedule 100% untouched.
  *
- * Marco 02 (Spatial Compatibility):
- * - Formal 11-zone metric coordinate architecture anchored to CLINIC_PROTECTED binary slices
- * - Verified 0 pairwise collisions, 0 Clinic triangle hits, and 0 floating objects across all 11 phases
- *
- * Marco 03 (Autodesk Tandem Visual Proof of Concept):
- * - 1 Real CAD/BIM CC0 Neighboring Building (`assets/models/poc/poc-office-building.glb`)
- * - 1 Real CAD/BIM CC0 Flat-Top Tower Crane (`assets/models/poc/poc-tower-crane.glb`)
- * - Selective Dihedral "Shaded with Edges" technical rendering + neutral architectural materials
- * - OPUS purple strictly restricted to UI/HUD controls (zero purple painted on physical site props)
+ * Marco 04 (Full External Scene — 29 Verified CC0 1.0 Real GLB Assets):
+ * - Progressive Tier 1 -> Tier 2A -> Tier 2B streaming for fast First Paint & iPhone Safari VRAM safety
+ * - All 9 exterior categories rebuilt with real CC0 CAD/BIM GLB geometry + Tandem Shaded-with-Edges
+ * - True geographic solar alignment using `clinica-4d.s4db` georef (`lat -15.758209, lon -47.909161, rot -91.1°`)
+ * - Continuous spatial validation (OBB SAT, swept envelopes, Clinic triangles, ground contact & Z-fighting separation)
+ * - Full desktop & iPhone multi-touch support (1-finger 360° orbit + 2-finger pinch-to-zoom)
  */
 
 import * as THREE from 'three';
@@ -25,20 +22,24 @@ import {
   assignBoxProjectedUVs,
   createSmoothPbrSurfaceSet,
   buildRoundedParcelSidewalk,
-  buildUrbanRoadNetwork,
-  createVegetationFactory
+  buildUrbanRoadNetwork
 } from './hero-geometry.js';
 
 import {
   createTandemEdgeMaterial,
-  applyTandemEdges,
   loadPocOfficeBuilding,
   loadPocTowerCrane,
-  buildTandemContextMassing
+  buildTandemContextMassing,
+  estimateSceneGpuMemory
 } from './hero-tandem-style.js';
 
 import { buildTandemConstructionSite } from './hero-site-tandem.js';
-import { runSnapshotSpatialAudit, SPATIAL_ZONES } from './hero-spatial-validator.js';
+import { createMarco04SceneController } from './hero-m04-scene.js';
+import {
+  runSnapshotSpatialAudit,
+  auditSurfaceLayerSeparations,
+  SPATIAL_ZONES
+} from './hero-spatial-validator.js';
 
 const MODEL_URL = new URL('./data/clinica-4d.s4db', import.meta.url).href;
 const POC_BUILDING_URL = new URL('./models/poc/poc-office-building.glb', import.meta.url).href;
@@ -210,16 +211,26 @@ function computeSolarPosition(dateObj, localHour, latDeg, lonDeg, tzOffset = -3,
   const cosAlt = Math.cos(alt);
   const sinAz = (-Math.cos(decl) * Math.sin(haRad)) / Math.max(0.0001, cosAlt);
   const cosAz = (Math.sin(decl) - Math.sin(latRad) * Math.sin(alt)) / Math.max(0.0001, Math.cos(latRad) * cosAlt);
-  const az = (Math.atan2(sinAz, cosAz) + Math.PI * 2 + northOffsetDeg * D2R) % (Math.PI * 2);
+
+  // Geographic azimuth clockwise from True North (0°=N, 90°=E, 180°=S, 270°=W)
+  const azGeo = (Math.atan2(sinAz, cosAz) + Math.PI * 2) % (Math.PI * 2);
+  // Rotate into unrotated IFC local frame using georef.rot (-91.1° in clinica-4d.s4db) without touching CLINIC_PROTECTED
+  const azScene = (azGeo + northOffsetDeg * D2R + Math.PI * 2) % (Math.PI * 2);
 
   return {
     alt,
+    rawAltDeg: +(rawAlt * R2D).toFixed(2),
     altDeg: Math.round(Math.max(0, rawAlt * R2D)),
-    az,
-    azDeg: Math.round(az * R2D),
-    x: Math.sin(az) * cosAlt,
+    azGeo,
+    azGeoDeg: Math.round(azGeo * R2D) % 360,
+    azScene,
+    azSceneDeg: Math.round(azScene * R2D) % 360,
+    declDeg: +(decl * R2D).toFixed(2),
+    eotMin: +eot.toFixed(2),
+    trueSolarHour: +(trueSolarTime / 60).toFixed(2),
+    x: Math.sin(azScene) * cosAlt,
     y: Math.sin(alt),
-    z: -Math.cos(az) * cosAlt
+    z: -Math.cos(azScene) * cosAlt
   };
 }
 
@@ -346,10 +357,16 @@ function selectInitialQualityProfile() {
   else base = QUALITY_PROFILES.alta;
 
   const targetDpr = nativeDpr >= 1.5
-    ? Math.min(nativeDpr, base.maxDpr)
+    ? Math.min(nativeDpr, isSmall ? 1.50 : base.maxDpr)
     : (base.name === 'alta' ? 1.5 : 1.35);
 
-  return { ...base, nativeDpr, currentDpr: targetDpr, reduced };
+  return {
+    ...base,
+    shadowSize: isSmall ? 1024 : base.shadowSize,
+    nativeDpr,
+    currentDpr: targetDpr,
+    reduced
+  };
 }
 
 /* ---------- Main Hero Digital Twin Controller ---------- */
@@ -412,6 +429,7 @@ async function mountHeroDigitalTwin() {
   const siteEdgeMat = createTandemEdgeMaterial(THREE, { color: 0x334155, opacity: 0.24, nearFade: 60, farFade: 195, minOpacity: 0.08 });
   const ctxEdgeMat  = createTandemEdgeMaterial(THREE, { color: 0x64748b, opacity: 0.22, nearFade: 85, farFade: 240, minOpacity: 0.06 });
 
+  const tMountStart = performance.now();
   let pack, pocBuilding, pocCrane;
   try {
     [pack, pocBuilding, pocCrane] = await Promise.all([
@@ -424,9 +442,10 @@ async function mountHeroDigitalTwin() {
     if (loadingTextEl) loadingTextEl.textContent = I18N.webglFallback;
     return;
   }
+  const tier1Ms = Math.round(performance.now() - tMountStart);
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(new THREE.Color(0xe9eff6), 0.00125);
+  scene.fog = new THREE.FogExp2(new THREE.Color(0xe9eff6), 0.00118);
   const camera = new THREE.PerspectiveCamera(34, initW / initH, 1.8, 920);
 
   /* ==========================================================================
@@ -478,6 +497,7 @@ async function mountHeroDigitalTwin() {
   const georef = {
     lat: H.georef?.lat ?? -15.758209,
     lon: H.georef?.lon ?? -47.909161,
+    rot: H.georef?.rot ?? -91.1,
     tz: -3
   };
   const b = H.bbox;
@@ -664,9 +684,11 @@ async function mountHeroDigitalTwin() {
 
   const lodObjects = [];
   const auditEntities = [];
+  const sweptEnvelopes = [];
+  const isMobile = window.innerWidth <= 768;
 
   /* ==========================================================================
-     GROUP 2: URBAN_ENVIRONMENT (Road Grid + PoC GLB Office Building + Tandem Context)
+     GROUP 2: URBAN_ENVIRONMENT (Z-Fighting-Free Road Grid + Real CC0 GLB Context)
      ========================================================================== */
   const urbanEnvGroup = new THREE.Group();
   urbanEnvGroup.name = 'URBAN_ENVIRONMENT';
@@ -681,37 +703,34 @@ async function mountHeroDigitalTwin() {
   horizonGround.receiveShadow = true;
   urbanEnvGroup.add(horizonGround);
 
-  const roadNet = buildUrbanRoadNetwork(THREE, extMats);
-  roadNet.setTrafficSignals('green', 'red');
+  // Real CC0 GLB traffic & pedestrian signals are mounted by Marco 04 controller (omit procedural tube signals)
+  const roadNet = buildUrbanRoadNetwork(THREE, extMats, { includeProceduralSignals: false });
   urbanEnvGroup.add(roadNet.group);
 
-  // Raw parcel green turf (visible before Terraplenagem)
+  // Raw parcel green turf (visible before Terraplenagem d < 22)
   const rawParcel = buildRoundedParcelSidewalk(THREE, { w: 76, d: 96, radius: 4.5, thickness: 0.16, mat: extMats.grassMat });
   rawParcel.position.set(0.5, -0.16, 1.0);
   urbanEnvGroup.add(rawParcel);
 
-  // --- MARCO 03 PoC ASSET #1: Real CAD/BIM 3-Storey Neighboring Office Building (CC0 GLB) ---
+  // --- TIER 1 REAL CC0 GLB #1: 3-Storey Neighboring Office Building ---
   // Strictly positioned in Z11 North urban block facing South across North Avenue (+3.83 m sidewalk setback)
-  // Centered in the Hero 3/4 background framing so 100% of the architectural facade is uncropped
   pocBuilding.group.position.set(-16.0, 0.04, -76.0);
   pocBuilding.group.rotation.y = 0;
   urbanEnvGroup.add(pocBuilding.group);
   auditEntities.push({
     id: 'POC_NeighborOffice_GLB',
-    category: 'poc_building',
+    category: 'building',
     obj: pocBuilding.group,
     expectedGroundY: 0.04
   });
 
-  // Subtle Autodesk Tandem / Forma pale architectural context massing on outer lots (zero clutter, zero competition)
+  // Distant pale Autodesk Tandem / Forma architectural context massing ONLY on outer background horizon lots
+  // (strictly zero overlap with the 6 real CC0 GLB neighboring buildings on inner blocks!)
   const contextMassing = buildTandemContextMassing(THREE, [
-    { name: 'Ctx_NorthEast',  w: 28, h: 14.4, d: 20, x: 24,   z: -77 },
-    { name: 'Ctx_WestA',      w: 24, h: 18.0, d: 36, x: -72,  z: -20 },
-    { name: 'Ctx_WestB',      w: 24, h: 14.4, d: 34, x: -72,  z: 24 },
-    { name: 'Ctx_FarNorthA',  w: 36, h: 21.6, d: 22, x: -24,  z: -116 },
-    { name: 'Ctx_FarNorthB',  w: 34, h: 18.0, d: 22, x: 22,   z: -116 },
-    { name: 'Ctx_OuterNE',    w: 28, h: 14.4, d: 22, x: 80,   z: -77 },
-    { name: 'Ctx_EastFarN',   w: 26, h: 14.4, d: 28, x: 96,   z: -34 }
+    { name: 'Ctx_FarNorthA', w: 36, h: 21.6, d: 22, x: -24, z: -124 },
+    { name: 'Ctx_FarNorthB', w: 34, h: 18.0, d: 22, x:  22, z: -124 },
+    { name: 'Ctx_FarEastN',  w: 28, h: 14.4, d: 28, x: 110, z: -32 },
+    { name: 'Ctx_FarWestS',  w: 26, h: 18.0, d: 28, x: -112, z:  16 }
   ], ctxEdgeMat);
   urbanEnvGroup.add(contextMassing);
   contextMassing.children.forEach((ch) => {
@@ -719,71 +738,64 @@ async function mountHeroDigitalTwin() {
   });
 
   /* ==========================================================================
-     GROUP 3: CONSTRUCTION_SITE (Marco 02 Zero-Collision Neutral Site Logistics)
+     GROUP 3: CONSTRUCTION_SITE (Neutral Site Logistics — Real GLB Facilities Mount)
      ========================================================================== */
-  const site = buildTandemConstructionSite(THREE, extMats, siteEdgeMat);
+  const site = buildTandemConstructionSite(THREE, extMats, siteEdgeMat, { useRealGlbs: true });
   scene.add(site.root);
   auditEntities.push(...site.auditEntities);
 
   /* ==========================================================================
-     GROUP 4: CONSTRUCTION_EQUIPMENT — MARCO 03 PoC ASSET #2 (Real CC0 GLB Tower Crane)
+     GROUP 4: CONSTRUCTION_EQUIPMENT — TIER 1 REAL CC0 GLB #2 (Flat-Top Tower Crane)
      ========================================================================== */
   const equipGroup = new THREE.Group();
   equipGroup.name = 'CONSTRUCTION_EQUIPMENT';
   scene.add(equipGroup);
 
   // Positioned strictly in Clinic-free SE zone (24.0, 0.0, 20.0):
-  // +7.4 m south of Clinic main body, +15.0 m east of Clinic south wing, +12.0 m inside East hoarding,
   // hook lowest point at Y = 15.80 m (+2.00 m strictly above Clinic max roof 13.80 m!)
   pocCrane.group.position.set(24.0, 0.0, 20.0);
   equipGroup.add(pocCrane.group);
 
-  // Register static foundation/mast and elevated slewing assembly separately for exact Marco 02 OBB validation
   auditEntities.push({
     id: 'POC_TowerCrane_Plinth',
-    category: 'poc_equipment',
+    category: 'equipment',
     obj: pocCrane.plinthMesh,
     expectedGroundY: 0.0,
     allowOverlapWith: ['POC_TowerCrane_Mast']
   });
   auditEntities.push({
     id: 'POC_TowerCrane_Mast',
-    category: 'poc_equipment',
+    category: 'equipment',
     obj: pocCrane.mastGroup,
     expectedGroundY: 0.55,
     allowOverlapWith: ['POC_TowerCrane_Plinth', 'POC_TowerCrane_Slew']
   });
   auditEntities.push({
     id: 'POC_TowerCrane_Slew',
-    category: 'poc_hoist',
+    category: 'hoist',
     obj: pocCrane.slewGroup,
     skipGroundCheck: true, // Elevated >= 15.80 m strictly above Clinic roof (13.80 m)
     allowOverlapWith: ['POC_TowerCrane_Mast']
   });
 
+  // Formal 360° swept cylindrical hoist clearance envelope above CLINIC_PROTECTED roof (15.80..28.5 m > 13.80 m!)
+  sweptEnvelopes.push({
+    id: 'Env_TowerCraneHoist360',
+    type: 'cylinder',
+    center: [24.0, 20.0],
+    radius: 27.5,
+    minY: 15.80,
+    maxY: 28.50,
+    isActive: (d) => d >= 50 && d < 395,
+    allowOverlapWith: ['POC_TowerCrane_Mast', 'POC_TowerCrane_Slew']
+  });
+
   /* ==========================================================================
-     GROUP 5: VEGETATION (Restrained Architectural Boulevard Trees — Zero Collisions)
+     GROUP 5: VEGETATION (100% Real CC0 Botanical GLBs Mounted by Marco 04)
      ========================================================================== */
   const vegetationGroup = new THREE.Group();
   vegetationGroup.name = 'VEGETATION';
   scene.add(vegetationGroup);
-
-  const vegFactory = createVegetationFactory(THREE, maxAniso);
-
-  // Strictly positioned on outer boulevard strips with > 6 m clearance from lamps, buildings & hoarding
-  const boulevardTreeSpecs = [
-    [58.5,  36, 'olive',     0.86], [58.5,   8, 'broadleaf', 0.88], [58.5, -24, 'olive', 0.86],
-    [-54.5, 28, 'olive',     0.86], [-54.5, -4, 'broadleaf', 0.88], [-54.5,-34, 'olive', 0.86],
-    [-16.0, 67.8, 'olive',   0.84], [16.0, 67.8, 'olive',    0.84],
-    [-36.5,-63.8, 'olive',   0.84], [4.5,-63.8, 'olive',     0.84]
-  ];
-  boulevardTreeSpecs.forEach(([tx, tz, species, scale], i) => {
-    const t = vegFactory.spawnTree(tx, tz, { species, scale, variant: i });
-    t.name = `BoulevardTree_${i}`;
-    vegetationGroup.add(t);
-    lodObjects.push(t);
-    auditEntities.push({ id: t.name, category: 'vegetation', obj: t, expectedGroundY: 0.04 });
-  });
 
   /* ==========================================================================
      PHASE 10–11 URBANIZATION & HANDOVER (Strictly AFTER Site Demobilization d >= 405)
@@ -793,8 +805,8 @@ async function mountHeroDigitalTwin() {
   urbanFinishGroup.name = 'FinishedSiteUrbanization';
   urbanEnvGroup.add(urbanFinishGroup);
 
-  const finishedParcel = buildRoundedParcelSidewalk(THREE, { w: 76, d: 96, radius: 4.5, thickness: 0.18, mat: extMats.plazaMat });
-  finishedParcel.position.set(0.5, -0.16, 1.0);
+  const finishedParcel = buildRoundedParcelSidewalk(THREE, { w: 76, d: 96, radius: 4.5, thickness: 0.14, mat: extMats.plazaMat });
+  finishedParcel.position.set(0.5, -0.16, 1.0); // topY = +0.02
   urbanFinishGroup.add(finishedParcel);
   urbanItems.push({ obj: finishedParcel, t: 0.0 });
 
@@ -807,23 +819,23 @@ async function mountHeroDigitalTwin() {
     return m;
   }
 
-  // Lawns strictly outside CLINIC_PROTECTED actual binary slice footprint
+  // Lawns strictly outside CLINIC_PROTECTED actual binary slice footprint (topY = +0.08)
   const lawns = [
-    addFinishBox('Lawn_North', 68, 0.08, 4.8, 0.5, 0.04, -44.2, extMats.grassMat),
-    addFinishBox('Lawn_South', 68, 0.08, 4.8, 0.5, 0.04, 46.2,  extMats.grassMat),
-    addFinishBox('Lawn_West',  4.6, 0.08, 82, -34.8, 0.04, 1.0, extMats.grassMat)
+    addFinishBox('Lawn_North', 68, 0.06, 4.8, 0.5, 0.05, -44.2, extMats.grassMat),
+    addFinishBox('Lawn_South', 68, 0.06, 4.8, 0.5, 0.05,  46.2, extMats.grassMat),
+    addFinishBox('Lawn_West',  4.6, 0.06, 82, -34.8, 0.05, 1.0, extMats.grassMat)
   ];
   lawns.forEach((m, i) => urbanItems.push({ obj: m, t: 0.12 + i * 0.06 }));
 
-  // East Entry Plaza strictly outside Clinic maxX = 28.27 (X in [29.4, 37.4])
-  const entryPlaza = buildRoundedParcelSidewalk(THREE, { w: 8.0, d: 22.0, radius: 1.4, thickness: 0.06, mat: extMats.sidewalkMat });
-  entryPlaza.position.set(33.4, 0.02, -3.0);
+  // East Entry Plaza strictly outside Clinic maxX = 28.27 (X in [29.4, 37.4], topY = +0.08)
+  const entryPlaza = buildRoundedParcelSidewalk(THREE, { w: 8.0, d: 22.0, radius: 1.4, thickness: 0.04, mat: extMats.sidewalkMat });
+  entryPlaza.position.set(33.4, 0.01, -3.0);
   urbanFinishGroup.add(entryPlaza);
   urbanItems.push({ obj: entryPlaza, t: 0.34 });
 
-  // Southeast Parking Apron strictly in Clinic-free SE zone (X in [4.5, 30.5], Z in [25.5, 41.5])
-  const parkingApron = buildRoundedParcelSidewalk(THREE, { w: 26, d: 16, radius: 1.5, thickness: 0.05, mat: extMats.parkingMat });
-  parkingApron.position.set(17.5, 0.02, 33.5);
+  // Southeast Parking Apron strictly in Clinic-free SE zone (X in [4.5, 30.5], Z in [25.5, 41.5], topY = +0.07)
+  const parkingApron = buildRoundedParcelSidewalk(THREE, { w: 26, d: 16, radius: 1.5, thickness: 0.04, mat: extMats.parkingMat });
+  parkingApron.position.set(17.5, 0.0, 33.5);
   urbanFinishGroup.add(parkingApron);
   urbanItems.push({ obj: parkingApron, t: 0.44 });
 
@@ -831,40 +843,29 @@ async function mountHeroDigitalTwin() {
   urbanFinishGroup.add(parkingStripes);
   for (let i = 0; i < 6; i++) {
     const st = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.02, 5.2), extMats.paintMat);
-    st.position.set(7.8 + i * 3.2, 0.125, 36.2);
+    st.position.set(7.8 + i * 3.2, 0.125, 36.2); // topY = +0.135 cleanly above parkingApron +0.07!
     parkingStripes.add(st);
   }
   urbanItems.push({ obj: parkingStripes, t: 0.54 });
 
-  const plazaFurn = new THREE.Group();
-  plazaFurn.name = 'PlazaFurniture';
-  urbanFinishGroup.add(plazaFurn);
-  const benchA = roadNet.furniture.spawnBench(35.0, 6.4, Math.PI / 2);
-  const benchB = roadNet.furniture.spawnBench(35.0, -12.4, Math.PI / 2);
-  plazaFurn.add(benchA, benchB);
-  for (const bz of [-9.5, -5.5, 0.5, 4.5]) plazaFurn.add(roadNet.furniture.spawnBollard(36.8, bz));
-  urbanItems.push({ obj: plazaFurn, t: 0.62 });
-  auditEntities.push({ id: 'PlazaBenchA', category: 'urban_furn', obj: benchA, expectedGroundY: 0.04 });
-  auditEntities.push({ id: 'PlazaBenchB', category: 'urban_furn', obj: benchB, expectedGroundY: 0.04 });
-
-  // Clean ornamental perimeter trees planted during Urbanization (strictly outside Clinic & plazas)
-  const siteTrees = [
-    [35.2,  36, 'olive', 0.82],
-    [35.2,  14, 'palm',  0.86],
-    [35.2, -22, 'palm',  0.86],
-    [35.2, -38, 'olive', 0.82]
+  // Surface elevation layer registry for automated Z-fighting separation validation
+  const surfaceLayers = [
+    { id: 'HorizonGround',      topY: -0.35,  minX: -1200, maxX: 1200, minZ: -1200, maxZ: 1200 },
+    { id: 'AsphaltRoadPlane',   topY: -0.10,  minX: -380,  maxX: 380,  minZ: -380,  maxZ: 380 },
+    { id: 'RoadMarkings',       topY: -0.065, minX: -220,  maxX: 220,  minZ: -220,  maxZ: 220 },
+    { id: 'RawParcelTurf',      topY:  0.05,  minX: -37.5, maxX: 38.5, minZ: -47.0, maxZ: 49.0, isActive: (d) => d < 22 },
+    { id: 'SiteEarthwork',      topY:  0.015, minX: -37.4, maxX: 38.2, minZ: -46.9, maxZ: 48.7, isActive: (d) => d >= 22 && d < 404 },
+    { id: 'SiteGravelApron',    topY:  0.04,  minX:  24.2, maxX: 38.2, minZ:  28.0, maxZ: 38.0, isActive: (d) => d >= 22 && d < 404 },
+    { id: 'SiteFacilitySlabs',  topY:  0.08,  minX: -28.6, maxX: 29.6, minZ:  42.8, maxZ: 46.4, isActive: (d) => d >= 3 && d < 404 },
+    { id: 'FinishedParcelBase', topY:  0.02,  minX: -37.5, maxX: 38.5, minZ: -47.0, maxZ: 49.0, isActive: (d) => d >= 405 },
+    { id: 'FinishedLawns',      topY:  0.08,  minX: -37.1, maxX: 34.5, minZ: -46.6, maxZ: -41.8, isActive: (d) => d >= 412 },
+    { id: 'EastEntryPlaza',     topY:  0.08,  minX:  29.4, maxX: 37.4, minZ: -14.0, maxZ:  8.0,  isActive: (d) => d >= 418 },
+    { id: 'SEParkingApron',     topY:  0.07,  minX:   4.5, maxX: 30.5, minZ:  25.5, maxZ: 41.5,  isActive: (d) => d >= 421 },
+    { id: 'SEParkingStripes',   topY:  0.135, minX:   7.7, maxX: 24.0, minZ:  33.6, maxZ: 38.8,  isActive: (d) => d >= 425 }
   ];
-  siteTrees.forEach(([tx, tz, species, scale], i) => {
-    const t = vegFactory.spawnTree(tx, tz, { species, scale, variant: i + 21 });
-    t.name = `SiteUrbanTree_${i}`;
-    vegetationGroup.add(t);
-    lodObjects.push(t);
-    urbanItems.push({ obj: t, t: 0.68 + i * 0.06 });
-    auditEntities.push({ id: t.name, category: 'vegetation', obj: t, expectedGroundY: 0.04 });
-  });
 
   /* ==========================================================================
-     CAMERA CONTROLLER (Identical Presets + Custom Audit Camera Hook)
+     CAMERA CONTROLLER (Desktop Mouse + iPhone 1-Finger Orbit & 2-Finger Pinch-Zoom)
      ========================================================================== */
   const CAM_PRESETS = {
     cine:   { theta: 0.96, phi: 1.19, radius: 108, target: [3, 4.2, 4],   drift: true },
@@ -883,7 +884,8 @@ async function mountHeroDigitalTwin() {
     target: new THREE.Vector3(...CAM_PRESETS.cine.target)
   };
 
-  let isDragging = false, lastPtrX = 0, lastPtrY = 0;
+  const activePointers = new Map();
+  let lastPinchDist = 0;
   let userOverrodeCamera = false;
   let cineClock = 0;
   let needsRender = true;
@@ -907,30 +909,50 @@ async function mountHeroDigitalTwin() {
 
   const dom = renderer.domElement;
   dom.addEventListener('pointerdown', (e) => {
-    isDragging = true;
     userOverrodeCamera = true;
-    lastPtrX = e.clientX;
-    lastPtrY = e.clientY;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     dom.setPointerCapture?.(e.pointerId);
     dom.classList.add('is-dragging');
+    if (activePointers.size === 2) {
+      const pts = Array.from(activePointers.values());
+      lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+    }
   });
+
   dom.addEventListener('pointermove', (e) => {
-    if (!isDragging) return;
-    const dx = e.clientX - lastPtrX;
-    const dy = e.clientY - lastPtrY;
-    lastPtrX = e.clientX;
-    lastPtrY = e.clientY;
-    camGoal.theta -= dx * 0.0062;
-    camGoal.phi = Math.max(0.24, Math.min(1.36, camGoal.phi - dy * 0.0052));
-    needsRender = true;
+    if (!activePointers.has(e.pointerId)) return;
+    const prev = activePointers.get(e.pointerId);
+    const dx = e.clientX - prev.x;
+    const dy = e.clientY - prev.y;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activePointers.size === 1) {
+      camGoal.theta -= dx * 0.0062;
+      camGoal.phi = Math.max(0.24, Math.min(1.36, camGoal.phi - dy * 0.0052));
+      needsRender = true;
+    } else if (activePointers.size === 2) {
+      const pts = Array.from(activePointers.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      if (lastPinchDist > 0 && dist > 0) {
+        const delta = lastPinchDist - dist;
+        camGoal.radius = Math.max(24, Math.min(185, camGoal.radius + delta * 0.28));
+        needsRender = true;
+      }
+      lastPinchDist = dist;
+    }
   });
-  const endDrag = () => { isDragging = false; dom.classList.remove('is-dragging'); };
-  dom.addEventListener('pointerup', endDrag);
-  dom.addEventListener('pointercancel', endDrag);
+
+  const endPointer = (e) => {
+    activePointers.delete(e.pointerId);
+    if (activePointers.size < 2) lastPinchDist = 0;
+    if (activePointers.size === 0) dom.classList.remove('is-dragging');
+  };
+  dom.addEventListener('pointerup', endPointer);
+  dom.addEventListener('pointercancel', endPointer);
   dom.addEventListener('wheel', (e) => {
     e.preventDefault();
     userOverrodeCamera = true;
-    camGoal.radius = Math.max(24, Math.min(180, camGoal.radius + e.deltaY * 0.07));
+    camGoal.radius = Math.max(24, Math.min(185, camGoal.radius + e.deltaY * 0.07));
     needsRender = true;
   }, { passive: false });
 
@@ -941,7 +963,55 @@ async function mountHeroDigitalTwin() {
   });
 
   /* ==========================================================================
-     4D SYNCHRONIZATION ENGINE (Marco 02 Strictly Non-Overlapping Phase Handoffs)
+     LIVE TRUE NORTH COMPASS + GEOGRAPHIC SOLAR READOUT INSIDE HUD
+     ========================================================================== */
+  let compassSvgEl = null;
+  let geoTextEl = null;
+  if (geoEl) {
+    geoEl.innerHTML =
+      '<span class="hero-dt-compass" title="Norte Verdadeiro (georef -91,1°)" aria-hidden="true">' +
+        '<svg viewBox="0 0 24 24"><polygon points="12,2 16,13 12,10.5 8,13" fill="#f87171"/><polygon points="12,22 16,11 12,13.5 8,11" fill="#cbd5e1"/></svg>' +
+      '</span><span class="hero-dt-geo-txt"></span>';
+    compassSvgEl = geoEl.querySelector('.hero-dt-compass svg');
+    geoTextEl = geoEl.querySelector('.hero-dt-geo-txt');
+  }
+
+  function updateCompassNeedle() {
+    if (!compassSvgEl) return;
+    // Screen rotation of True North needle relative to live camera orbit theta + model georef.rot
+    const deg = georef.rot + camState.theta * R2D;
+    compassSvgEl.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+  }
+
+  /* ==========================================================================
+     MARCO 04 PROGRESSIVE REAL-GLB SCENE CONTROLLER (Tier 2A -> Tier 2B)
+     ========================================================================== */
+  let allAssetsMs = tier1Ms;
+  const m04Controller = createMarco04SceneController({
+    THREE,
+    GLTFLoader,
+    scene,
+    urbanEnvGroup,
+    equipGroup,
+    vegetationGroup,
+    urbanFinishGroup,
+    site,
+    auditEntities,
+    sweptEnvelopes,
+    maxAniso,
+    isMobile,
+    onProgressUpdate: (tier) => {
+      if (tier === 'tier2B') {
+        allAssetsMs = Math.round(performance.now() - tMountStart);
+      }
+      apply4DState(currentDay);
+      shadowDirty = true;
+      needsRender = true;
+    }
+  });
+
+  /* ==========================================================================
+     4D SYNCHRONIZATION ENGINE (Strictly Non-Overlapping Phase Handoffs)
      ========================================================================== */
   const SPEEDS = [0.5, 1, 2, 4];
   let speedIdx = 1;
@@ -961,7 +1031,6 @@ async function mountHeroDigitalTwin() {
 
   function updateCraneArticulation(t, d) {
     if (!pocCrane.group.visible) return;
-    // Slewing jib cleanly over Clinic superstructure (+X in crane local space points along jib -> rotate toward NW!)
     const cn = Math.max(0, (d - 50) / 345);
     pocCrane.slewGroup.rotation.y = Math.PI * 0.78 + Math.sin(cn * Math.PI * 3.2 + t * 0.18) * 0.52;
   }
@@ -976,15 +1045,15 @@ async function mountHeroDigitalTwin() {
     site.earthworkGroup.visible = d >= 22 && d < 404;
     site.mobGroup.visible = d >= 3 && d < 404;
 
-    // 2. Non-Overlapping Material Bays (Marco 02 Verified Handoffs)
-    site.aggregatesGroup.visible    = d >= 22 && d < 390;
-    site.rebarYardGroup.visible     = d >= 44 && d < 214;
-    site.formworkGroup.visible      = d >= 106 && d < 236;
-    site.masonryMepGroup.visible    = d >= 215 && d < 344;
-    site.finishingYardGroup.visible = d >= 345 && d < 400;
+    // 2. Non-Overlapping Material Bays
+    site.aggregatesGroup.visible     = d >= 22 && d < 390;
+    site.rebarYardGroup.visible      = d >= 44 && d < 214;
+    site.formworkGroup.visible       = d >= 106 && d < 236;
+    site.masonryMepGroup.visible     = d >= 215 && d < 344;
+    site.finishingYardGroup.visible  = d >= 345 && d < 400;
     site.perimeterInfraGroup.visible = d >= 80 && d < 145;
 
-    // 3. PoC Asset #2: Real CC0 GLB Tower Crane (Active Foundations -> Finishes, demobilized before Urbanization)
+    // 3. Tier 1 Real CC0 GLB Tower Crane (Foundations -> Finishes)
     pocCrane.group.visible = d >= 50 && d < 395;
 
     // 4. PROTECTED CLINIC 4D SEQUENCE — 100% UNCHANGED FROM BASELINE!
@@ -1032,7 +1101,9 @@ async function mountHeroDigitalTwin() {
       for (const item of urbanItems) item.obj.visible = uProg >= item.t;
     }
 
+    // 6. Marco 04 Dynamic Real-GLB Machinery, Signal-Locked Traffic & Urbanization Props
     updateCraneArticulation(simTime, d);
+    m04Controller.updateDynamicState(d, simTime, profile.reduced);
 
     const phase = getPhaseForDay(d);
     const dt = addDaysUTC(H.startDate, d);
@@ -1048,11 +1119,12 @@ async function mountHeroDigitalTwin() {
     needsRender = true;
   }
 
-  /* ---------- Stabilized Astronomical Solar Engine with Shadow Texel-Snapping ---------- */
+  /* ---------- Georeferenced Astronomical Solar Engine (Aligned to H.georef.rot = -91.1°) ---------- */
   const _sunDir = new THREE.Vector3();
   const _sunRight = new THREE.Vector3();
   const _sunUp = new THREE.Vector3();
   const _worldUp = new THREE.Vector3(0, 1, 0);
+  let lastSolarSample = null;
 
   function snapSunShadowOrigin(dirVec, dist = 165) {
     _sunDir.copy(dirVec).normalize();
@@ -1096,19 +1168,20 @@ async function mountHeroDigitalTwin() {
       scene.fog.color.setHex(0xebf0f6);
 
       if (solarTimeEl) solarTimeEl.textContent = I18N.solarOff;
-      if (geoEl) geoEl.textContent = I18N.geoBadge;
+      if (geoTextEl) geoTextEl.textContent = I18N.geoBadge;
       shadowDirty = true;
       needsRender = true;
       return;
     }
 
-    const sp = computeSolarPosition(dt, solarHour, georef.lat, georef.lon, georef.tz, 0);
+    // Apply exact IFC georeferencing azimuth offset (georef.rot = -91.1°) so True North matches clinica-4d.s4db!
+    const sp = computeSolarPosition(dt, solarHour, georef.lat, georef.lon, georef.tz, georef.rot);
+    lastSolarSample = { date: dt.toISOString().slice(0, 10), localHour: +solarHour.toFixed(2), ...sp };
     snapSunShadowOrigin(new THREE.Vector3(sp.x, sp.y, sp.z), 165);
 
     const altNorm = Math.max(0, Math.min(1, (Math.sin(sp.alt) - 0.11) / 0.76));
     const isAfternoon = solarHour >= 12.2;
 
-    // Restrained technical daylight color temperature (Autodesk Tandem / Revit daylight clarity)
     const lowSunCol = new THREE.Color(isAfternoon ? 0xffcfa3 : 0xffdbb8);
     const highSunCol = new THREE.Color(0xfffcf6);
     sun.color.copy(lowSunCol).lerp(highSunCol, Math.pow(altNorm, 0.65));
@@ -1140,7 +1213,7 @@ async function mountHeroDigitalTwin() {
       solarRange.style.setProperty('--dt-sun-fill', `${Math.max(0, Math.min(100, sunPct)).toFixed(1)}%`);
     }
     if (solarTimeEl) solarTimeEl.textContent = `${formatHour(solarHour)} · ${sp.altDeg}°`;
-    if (geoEl) geoEl.textContent = `${I18N.geoBadge} · ${sp.altDeg}°`;
+    if (geoTextEl) geoTextEl.textContent = `Brasília · Az ${sp.azGeoDeg}° · El ${sp.altDeg}°`;
 
     shadowDirty = true;
     needsRender = true;
@@ -1223,6 +1296,7 @@ async function mountHeroDigitalTwin() {
 
   /* ---------- Adaptive Resolution Hysteresis & Main Render Loop ---------- */
   let isVisible = true;
+  let auditFrozen = false;
   let rafId = null;
   let lastTs = 0;
   let lastShadowTs = 0;
@@ -1273,7 +1347,7 @@ async function mountHeroDigitalTwin() {
   }
 
   function renderFrame(ts) {
-    if (!isVisible || document.hidden) {
+    if (!isVisible || document.hidden || auditFrozen) {
       rafId = null;
       return;
     }
@@ -1285,9 +1359,10 @@ async function mountHeroDigitalTwin() {
 
     const speed = SPEEDS[speedIdx];
 
-    if (!profile.reduced && playing) {
-      simTime += dt * Math.min(2.2, Math.max(0.6, speed));
-      vegFactory.updateWind(simTime, profile.reduced);
+    if (!profile.reduced) {
+      simTime += dt * (playing ? Math.min(2.2, Math.max(0.6, speed)) : 0.85);
+      m04Controller.updateDynamicState(currentDay, simTime, profile.reduced);
+      updateCraneArticulation(simTime, currentDay);
       needsRender = true;
     }
 
@@ -1338,6 +1413,7 @@ async function mountHeroDigitalTwin() {
         camState.target.z + camState.radius * sinP * Math.cos(camState.theta)
       );
       camera.lookAt(camState.target);
+      updateCompassNeedle();
       for (const lod of lodObjects) lod.update(camera);
 
       const dynamicShadowPace = Math.max(profile.shadowIntervalMs, lastRenderMs * 3.5);
@@ -1361,7 +1437,7 @@ async function mountHeroDigitalTwin() {
   }
 
   function startLoop() {
-    if (rafId == null && isVisible && !document.hidden) {
+    if (rafId == null && isVisible && !document.hidden && !auditFrozen) {
       lastTs = 0;
       rafId = requestAnimationFrame(renderFrame);
     }
@@ -1402,6 +1478,7 @@ async function mountHeroDigitalTwin() {
       camState.target.z + camState.radius * sinP * Math.cos(camState.theta)
     );
     camera.lookAt(camState.target);
+    updateCompassNeedle();
     for (const lod of lodObjects) lod.update(camera);
     renderer.shadowMap.needsUpdate = true;
     shadowDirty = false;
@@ -1409,14 +1486,28 @@ async function mountHeroDigitalTwin() {
     needsRender = false;
   }
 
-  /* ---------- Diagnostic, Clinic Integrity & Marco 02 Spatial Audit Handle ---------- */
+  /* ---------- Diagnostic, Clinic Integrity, Solar & Marco 04 Continuous Spatial Audit ---------- */
   window.__OPUS_DT_AUDIT__ = {
+    async waitForAllAssets() {
+      await m04Controller.readyPromise;
+      apply4DState(currentDay);
+      renderImmediate();
+      return {
+        tierStatus: m04Controller.tierStatus,
+        tier1Ms,
+        allAssetsMs,
+        loadedCount: m04Controller.loadedAssetsMeta.length + 2
+      };
+    },
     setPaused(p) {
       playing = !p ? true : false;
+      auditFrozen = !!p;
+      if (!auditFrozen) startLoop();
       syncHudState();
     },
     setDay(day, tVal = 0, hourVal = 10.25) {
       playing = false;
+      auditFrozen = true;
       simTime = tVal;
       solarHour = hourVal;
       solarAuto = false;
@@ -1443,28 +1534,94 @@ async function mountHeroDigitalTwin() {
       camGoal.target.set(...targetArr);
       renderImmediate();
     },
+    getSolarAudit() {
+      const sampleDates = ['2025-09-01', '2025-12-21', '2026-03-20', '2026-06-21', '2026-11-30'];
+      const sampleHours = [8.0, 10.25, 12.25, 15.5];
+      const matrix = [];
+      for (const iso of sampleDates) {
+        const dt = addDaysUTC(iso, 0);
+        for (const hr of sampleHours) {
+          const sp = computeSolarPosition(dt, hr, georef.lat, georef.lon, georef.tz, georef.rot);
+          matrix.push({
+            date: iso,
+            localHour: formatHour(hr),
+            azGeoDeg: sp.azGeoDeg,
+            altDeg: sp.altDeg,
+            rawAltDeg: sp.rawAltDeg,
+            azSceneDeg: sp.azSceneDeg,
+            declDeg: sp.declDeg,
+            eotMin: sp.eotMin,
+            sunVec: [+sp.x.toFixed(3), +sp.y.toFixed(3), +sp.z.toFixed(3)]
+          });
+        }
+      }
+      return {
+        georef,
+        scheduleRange: [H.startDate, H.finishDate],
+        currentSample: lastSolarSample,
+        matrix
+      };
+    },
     runFullSpatialAudit() {
       const savedDay = currentDay;
       const savedT = simTime;
       const savedPlaying = playing;
       playing = false;
 
-      const testDays = [0, 15, 34, 51, 66, 98, 120, 185, 220, 290, 355, 410, 455];
+      // Dense phase & handoff coverage across all 11 phases (24 key days!)
+      const testDays = [0, 5, 15, 22, 35, 49, 50, 66, 79, 80, 98, 114, 145, 146, 185, 214, 215, 236, 273, 314, 344, 345, 394, 395, 404, 405, 435, 455];
+      const minClearanceRules = [
+        { catA: 'traffic', catB: 'entourage', minM: 0.75 },
+        { catA: 'equipment', catB: 'hoarding', minM: 0.45 }
+      ];
+
       const uniqueCollisions = new Map();
+      const uniqueClearanceViolations = new Map();
+      const uniqueSweptIssues = new Map();
       const uniqueClinicHits = new Map();
       const uniqueGroundIssues = new Map();
+      const uniqueSurfaceIssues = new Map();
+      let snapshotsEvaluated = 0;
 
+      // 1. Multi-phase spatial + handoff audit (28 days x 8 signal/articulation phases = 224 snapshots)
       for (const d of testDays) {
-        for (let k = 0; k < 6; k++) {
-          const t = k * 3.0;
+        // Check surface elevation separation (zero Z-fighting)
+        const surfIssues = auditSurfaceLayerSeparations(surfaceLayers, d, 0.008);
+        for (const si of surfIssues) {
+          const sk = `${si.layerA} <-> ${si.layerB}`;
+          if (!uniqueSurfaceIssues.has(sk)) uniqueSurfaceIssues.set(sk, si);
+        }
+
+        const timeSamples = d === 35 || d === 185 || d === 455
+          ? Array.from({ length: 64 }, (_, i) => i * 0.5) // Dense continuous 0.5s full 32s traffic + articulation sweep!
+          : [0, 4, 8, 12, 16, 20, 24, 28];
+
+        for (const t of timeSamples) {
           simTime = t;
           apply4DState(d);
-          const rep = runSnapshotSpatialAudit(THREE, auditEntities, clinicGroup, { day: d, t, tolerance: 0.06 });
+          snapshotsEvaluated++;
+          const rep = runSnapshotSpatialAudit(THREE, auditEntities, clinicGroup, {
+            day: d,
+            t,
+            tolerance: 0.06,
+            sweptEnvelopes,
+            minClearanceRules
+          });
           for (const c of rep.collisions) {
             const key = `${c.entityA} <-> ${c.entityB}`;
             if (!uniqueCollisions.has(key) || c.penetrationM > uniqueCollisions.get(key).penetrationM) {
               uniqueCollisions.set(key, c);
             }
+          }
+          for (const cv of rep.clearanceViolations) {
+            const key = `${cv.entityA} <-> ${cv.entityB}`;
+            if (!uniqueClearanceViolations.has(key) || cv.distanceM < uniqueClearanceViolations.get(key).distanceM) {
+              uniqueClearanceViolations.set(key, cv);
+            }
+          }
+          for (const sw of rep.sweptIssues) {
+            const key = `${sw.envelope} <-> ${sw.against}`;
+            if (!uniqueSweptIssues.has(key)) uniqueSweptIssues.set(key, sw);
           }
           for (const ch of rep.clinicHits) {
             if (!uniqueClinicHits.has(ch.entity)) uniqueClinicHits.set(ch.entity, ch);
@@ -1482,19 +1639,29 @@ async function mountHeroDigitalTwin() {
 
       return {
         testedDays: testDays,
+        snapshotsEvaluated,
+        registeredEntities: auditEntities.length,
+        sweptEnvelopesChecked: sweptEnvelopes.length,
+        surfaceLayersChecked: surfaceLayers.length,
         spatialZonesCount: Object.keys(SPATIAL_ZONES).length,
         totalUniqueCollisions: uniqueCollisions.size,
+        totalClearanceViolations: uniqueClearanceViolations.size,
+        totalSweptIssues: uniqueSweptIssues.size,
         totalClinicHits: uniqueClinicHits.size,
         totalGroundIssues: uniqueGroundIssues.size,
+        totalSurfaceIssues: uniqueSurfaceIssues.size,
         collisions: Array.from(uniqueCollisions.values()),
+        clearanceViolations: Array.from(uniqueClearanceViolations.values()),
+        sweptIssues: Array.from(uniqueSweptIssues.values()),
         clinicHits: Array.from(uniqueClinicHits.values()),
-        groundingIssues: Array.from(uniqueGroundIssues.values())
+        groundingIssues: Array.from(uniqueGroundIssues.values()),
+        surfaceIssues: Array.from(uniqueSurfaceIssues.values())
       };
     },
     getStats() {
       return {
         threeRevision: THREE.REVISION,
-        mode: 'AUTODESK_TANDEM_POC_M03',
+        mode: 'AUTODESK_TANDEM_MARCO04_FULL_GLB',
         profile: profile.name,
         dpr: profile.currentDpr,
         nativeDpr: profile.nativeDpr,
@@ -1509,12 +1676,18 @@ async function mountHeroDigitalTwin() {
         triangles: renderer.info.render.triangles,
         geometries: renderer.info.memory.geometries,
         textures: renderer.info.memory.textures,
+        gpuMemory: estimateSceneGpuMemory(scene, renderer, profile.shadowSize),
+        loadTiming: { tier1Ms, allAssetsMs },
+        tierStatus: m04Controller.tierStatus,
         measuredFps,
         groups: scene.children.map((c) => c.name).filter(Boolean),
+        realGlbAssetsCount: m04Controller.loadedAssetsMeta.length + 2,
         pocAssets: {
           neighborBuilding: pocBuilding.meta,
           towerCrane: pocCrane.meta
         },
+        m04Assets: m04Controller.loadedAssetsMeta,
+        solarGeoref: georef,
         clinicProtected: {
           name: clinicGroup.name,
           position: clinicGroup.position.toArray().map((v) => +v.toFixed(4)),

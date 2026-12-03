@@ -99,6 +99,7 @@ export function computeWorldOBB(THREE, obj) {
 
   obj.traverse((child) => {
     if (!child.isMesh || !child.visible) return;
+    if (child.userData?.isContactAo || child.userData?.isTandemEdge) return;
     const geo = child.geometry;
     if (!geo) return;
     if (!geo.boundingBox) geo.computeBoundingBox();
@@ -279,20 +280,153 @@ export function checkGroundContact(obb, expectedY = 0.0, maxFloat = 0.14, maxSin
 }
 
 /**
- * Runs a complete multi-entity pairwise OBB + Clinic-triangle + Ground-contact audit
- * for a single snapshot of active named entities.
- *
- * entities: Array<{
- *   id: string,
- *   category: string,
- *   obj: THREE.Object3D,
- *   expectedGroundY?: number,
- *   skipGroundCheck?: boolean,
- *   allowOverlapWith?: string[],
- *   checkClinicTriangles?: boolean
- * }>
+ * Computes exact minimum separation distance (in meters) between two world AABBs.
+ * Returns 0 if overlapping, or positive Euclidean gap if separated.
  */
-export function runSnapshotSpatialAudit(THREE, entities, clinicGroup, { day = 0, t = 0, tolerance = 0.06 } = {}) {
+export function computeAABBMinClearance(boxA, boxB) {
+  if (!boxA || !boxB) return Infinity;
+  const dx = Math.max(0, boxA.min.x - boxB.max.x, boxB.min.x - boxA.max.x);
+  const dy = Math.max(0, boxA.min.y - boxB.max.y, boxB.min.y - boxA.max.y);
+  const dz = Math.max(0, boxA.min.z - boxB.max.z, boxB.min.z - boxA.max.z);
+  return Math.hypot(dx, dy, dz);
+}
+
+/**
+ * Checks whether an articulated swept-volume envelope (e.g., crane jib/counterweight swing cylinder,
+ * excavator upper-house 360° swing radius, or vehicle swept path corridor) intersects CLINIC_PROTECTED
+ * or violates clearance against other active entities.
+ *
+ * envelope: {
+ *   id: string,
+ *   type: 'cylinder' | 'box',
+ *   center: [x, z], // for cylinder
+ *   radius: number,
+ *   minY: number,
+ *   maxY: number,
+ *   box?: THREE.Box3, // for box
+ *   allowOverlapWith?: string[],
+ *   allowOverlapCategories?: string[]
+ * }
+ */
+export function auditSweptEnvelopes(THREE, envelopes, activeEntities, clinicGroup, { day = 0, t = 0 } = {}) {
+  const issues = [];
+  if (!envelopes || envelopes.length === 0) return issues;
+
+  for (const env of envelopes) {
+    if (env.isActive && !env.isActive(day, t)) continue;
+
+    let envBox;
+    if (env.type === 'cylinder') {
+      const [cx, cz] = env.center;
+      const r = env.radius;
+      envBox = new THREE.Box3(
+        new THREE.Vector3(cx - r, env.minY, cz - r),
+        new THREE.Vector3(cx + r, env.maxY, cz + r)
+      );
+    } else if (env.box) {
+      envBox = env.box;
+    } else {
+      continue;
+    }
+
+    // 1. Check swept volume against CLINIC_PROTECTED triangles
+    if (clinicGroup && env.checkClinic !== false) {
+      const ch = testBoxAgainstClinicTriangles(THREE, envBox, clinicGroup, 0.04);
+      if (ch.intersects) {
+        issues.push({
+          day,
+          t: +t.toFixed(2),
+          envelope: env.id,
+          against: 'CLINIC_PROTECTED',
+          type: 'SWEPT_CLINIC_INTERFERENCE',
+          hitTriangles: ch.hitTriangles
+        });
+      }
+    }
+
+    // 2. Check swept volume against active entities
+    for (const ent of activeEntities) {
+      if (env.allowOverlapWith?.includes(ent.id)) continue;
+      if (env.allowOverlapCategories?.includes(ent.category)) continue;
+      if (!envBox.intersectsBox(ent.obb.aabb)) continue;
+
+      if (env.type === 'cylinder') {
+        // Exact vertical + horizontal circle-vs-AABB test in XZ
+        const [cx, cz] = env.center;
+        const clampedX = Math.max(ent.obb.aabb.min.x, Math.min(cx, ent.obb.aabb.max.x));
+        const clampedZ = Math.max(ent.obb.aabb.min.z, Math.min(cz, ent.obb.aabb.max.z));
+        const distXZ = Math.hypot(clampedX - cx, clampedZ - cz);
+        const yOverlap = Math.min(env.maxY, ent.obb.aabb.max.y) - Math.max(env.minY, ent.obb.aabb.min.y);
+        if (distXZ < env.radius - 0.05 && yOverlap > 0.05) {
+          issues.push({
+            day,
+            t: +t.toFixed(2),
+            envelope: env.id,
+            against: ent.id,
+            category: ent.category,
+            type: 'SWEPT_ENTITY_INTERFERENCE',
+            penetrationM: +(env.radius - distXZ).toFixed(3)
+          });
+        }
+      } else {
+        issues.push({
+          day,
+          t: +t.toFixed(2),
+          envelope: env.id,
+          against: ent.id,
+          category: ent.category,
+          type: 'SWEPT_CORRIDOR_INTERFERENCE'
+        });
+      }
+    }
+  }
+  return issues;
+}
+
+/**
+ * Audits vertical elevation separation between potentially overlapping horizontal ground/surface layers
+ * to guarantee zero coplanar Z-fighting (enforcing minimum ΔY >= minGapM where XZ footprints overlap).
+ *
+ * layers: Array<{ id: string, topY: number, minX: number, maxX: number, minZ: number, maxZ: number, isActive?: (day)=>boolean }>
+ */
+export function auditSurfaceLayerSeparations(layers, day = 185, minGapM = 0.008) {
+  const issues = [];
+  const active = (layers || []).filter((l) => !l.isActive || l.isActive(day));
+  for (let i = 0; i < active.length; i++) {
+    const a = active[i];
+    for (let j = i + 1; j < active.length; j++) {
+      const b = active[j];
+      const overlapX = a.minX < b.maxX - 0.05 && b.minX < a.maxX - 0.05;
+      const overlapZ = a.minZ < b.maxZ - 0.05 && b.minZ < a.maxZ - 0.05;
+      if (!overlapX || !overlapZ) continue;
+      const dy = Math.abs(a.topY - b.topY);
+      if (dy < minGapM) {
+        issues.push({
+          day,
+          layerA: a.id,
+          layerB: b.id,
+          topYA: a.topY,
+          topYB: b.topY,
+          deltaYM: +dy.toFixed(4),
+          minRequiredM: minGapM
+        });
+      }
+    }
+  }
+  return issues;
+}
+
+/**
+ * Runs a complete multi-entity pairwise OBB + Minimum-Clearance + Swept-Envelope + Clinic-triangle + Ground-contact audit
+ * for a single snapshot of active named entities.
+ */
+export function runSnapshotSpatialAudit(THREE, entities, clinicGroup, {
+  day = 0,
+  t = 0,
+  tolerance = 0.06,
+  sweptEnvelopes = [],
+  minClearanceRules = []
+} = {}) {
   const active = [];
   for (const e of entities) {
     if (!e.obj || !isEffectivelyVisible(e.obj)) continue;
@@ -302,10 +436,11 @@ export function runSnapshotSpatialAudit(THREE, entities, clinicGroup, { day = 0,
   }
 
   const collisions = [];
+  const clearanceViolations = [];
   const clinicHits = [];
   const groundingIssues = [];
 
-  // 1. Pairwise OBB SAT checks
+  // 1. Pairwise OBB SAT checks & minimum safety clearances
   for (let i = 0; i < active.length; i++) {
     const a = active[i];
     for (let j = i + 1; j < active.length; j++) {
@@ -324,6 +459,24 @@ export function runSnapshotSpatialAudit(THREE, entities, clinicGroup, { day = 0,
           categoryB: b.category,
           penetrationM: res.minPenetration
         });
+      } else if (minClearanceRules.length > 0) {
+        for (const rule of minClearanceRules) {
+          const match =
+            (a.category === rule.catA && b.category === rule.catB) ||
+            (a.category === rule.catB && b.category === rule.catA);
+          if (!match) continue;
+          const dist = computeAABBMinClearance(a.obb.aabb, b.obb.aabb);
+          if (dist < rule.minM) {
+            clearanceViolations.push({
+              day,
+              t: +t.toFixed(2),
+              entityA: a.id,
+              entityB: b.id,
+              distanceM: +dist.toFixed(3),
+              requiredM: rule.minM
+            });
+          }
+        }
       }
     }
 
@@ -363,11 +516,16 @@ export function runSnapshotSpatialAudit(THREE, entities, clinicGroup, { day = 0,
     }
   }
 
+  // 4. Swept articulated / trajectory envelope checks
+  const sweptIssues = auditSweptEnvelopes(THREE, sweptEnvelopes, active, clinicGroup, { day, t });
+
   return {
     day,
     t: +t.toFixed(2),
     activeCount: active.length,
     collisions,
+    clearanceViolations,
+    sweptIssues,
     clinicHits,
     groundingIssues
   };

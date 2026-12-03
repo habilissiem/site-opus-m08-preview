@@ -35,7 +35,7 @@ function createAggregateMoundGeo(THREE, radiusX, radiusZ, height, seed = 19) {
   return geo;
 }
 
-export function buildTandemConstructionSite(THREE, mats, edgeMaterial) {
+export function buildTandemConstructionSite(THREE, mats, edgeMaterial, { useRealGlbs = false } = {}) {
   const root = new THREE.Group();
   root.name = 'CONSTRUCTION_SITE';
 
@@ -56,7 +56,7 @@ export function buildTandemConstructionSite(THREE, mats, edgeMaterial) {
   const waterPipeMat  = new THREE.MeshStandardMaterial({ color: 0x3b6ea5, roughness: 0.48, metalness: 0.14 });
   const crateMat      = new THREE.MeshStandardMaterial({ color: 0xbba07d, roughness: 0.84 });
 
-  // Registry of discrete physical entities for automated Marco 02 collision validation
+  // Registry of discrete physical entities for automated Marco 02/04 collision validation
   const auditEntities = [];
 
   /* --- A. Graded Site Earthwork Surface (Non-Intrusive, Recessed Under Full Clinic Footprint) --- */
@@ -109,7 +109,7 @@ export function buildTandemConstructionSite(THREE, mats, edgeMaterial) {
   ewMesh.userData.noTandemEdges = true;
   earthworkGroup.add(ewMesh);
 
-  // Compacted crushed-stone access apron inside East Gate (Z in [28, 38])
+  // Compacted crushed-stone access apron inside East Gate (Z in [28, 38], topY = +0.04 cleanly above earthwork +0.01)
   const apronMesh = new THREE.Mesh(new THREE.BoxGeometry(14.0, 0.06, 10.0), gravelMat);
   apronMesh.position.set(31.2, 0.01, 33.0);
   apronMesh.receiveShadow = true;
@@ -175,86 +175,100 @@ export function buildTandemConstructionSite(THREE, mats, edgeMaterial) {
     applyTandemEdges(THREE, pillar, { thresholdAngle: 30, edgeMaterial });
   }
 
-  // Guardhouse (Guarita) cleanly grounded south of East gate at (35.2, 0, 41.4)
-  const guarita = new THREE.Group();
-  guarita.name = 'Guardhouse';
-  guarita.position.set(35.2, 0, 41.4);
-  const gBase = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.05, 2.6), panelMat);
-  gBase.position.y = 0.525;
-  gBase.castShadow = gBase.receiveShadow = true;
-  guarita.add(gBase);
-  const gGlass = new THREE.Mesh(new THREE.BoxGeometry(2.38, 1.15, 2.38), glassMat);
-  gGlass.position.y = 1.62;
-  guarita.add(gGlass);
-  const gRoof = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.24, 3.1), postSteelMat);
-  gRoof.position.y = 2.32;
-  gRoof.castShadow = true;
-  guarita.add(gRoof);
-  mobGroup.add(guarita);
-  applyTandemEdges(THREE, guarita, { thresholdAngle: 28, edgeMaterial });
-  auditEntities.push({ id: 'Guardhouse', category: 'facility', obj: guarita });
+  if (!useRealGlbs) {
+    // Legacy PoC primitive facilities (replaced in Marco 04 by real CC0 GLB cabins, containers, toilets & generator)
+    const guarita = new THREE.Group();
+    guarita.name = 'Guardhouse';
+    guarita.position.set(35.2, 0, 41.4);
+    const gBase = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.05, 2.6), panelMat);
+    gBase.position.y = 0.525;
+    gBase.castShadow = gBase.receiveShadow = true;
+    guarita.add(gBase);
+    const gGlass = new THREE.Mesh(new THREE.BoxGeometry(2.38, 1.15, 2.38), glassMat);
+    gGlass.position.y = 1.62;
+    guarita.add(gGlass);
+    const gRoof = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.24, 3.1), postSteelMat);
+    gRoof.position.y = 2.32;
+    gRoof.castShadow = true;
+    guarita.add(gRoof);
+    mobGroup.add(guarita);
+    applyTandemEdges(THREE, guarita, { thresholdAngle: 28, edgeMaterial });
+    auditEntities.push({ id: 'Guardhouse', category: 'facility', obj: guarita });
 
-  // Clean Single-Level Neutral Engineering Site Modules (Z09: Z in [43.1, 45.9], strictly grounded at Y = 0)
-  function buildNeutralModule(name, x, z, mat) {
-    const cg = new THREE.Group();
-    cg.name = name;
-    cg.position.set(x, 0, z);
-    // Concrete skid pad
-    const pad = new THREE.Mesh(new THREE.BoxGeometry(7.0, 0.14, 3.0), concreteMat);
-    pad.position.y = 0.07;
-    pad.receiveShadow = true;
-    cg.add(pad);
-    const body = new THREE.Mesh(new THREE.BoxGeometry(6.8, 2.65, 2.75), mat);
-    body.position.y = 1.465;
-    body.castShadow = body.receiveShadow = true;
-    cg.add(body);
-    // Neutral architectural roof cornice trim (NO purple fascia)
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(6.94, 0.16, 2.88), postSteelMat);
-    trim.position.y = 2.74;
-    cg.add(trim);
-    for (const wx of [-1.7, 1.7]) {
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.08, 2.82), darkSteelMat);
-      frame.position.set(wx, 1.58, 0);
-      cg.add(frame);
-      const pane = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.94, 2.86), glassMat);
-      pane.position.set(wx, 1.58, 0);
-      cg.add(pane);
+    function buildNeutralModule(name, x, z, mat) {
+      const cg = new THREE.Group();
+      cg.name = name;
+      cg.position.set(x, 0, z);
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(7.0, 0.14, 3.0), concreteMat);
+      pad.position.y = 0.07;
+      pad.receiveShadow = true;
+      cg.add(pad);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(6.8, 2.65, 2.75), mat);
+      body.position.y = 1.465;
+      body.castShadow = body.receiveShadow = true;
+      cg.add(body);
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(6.94, 0.16, 2.88), postSteelMat);
+      trim.position.y = 2.74;
+      cg.add(trim);
+      for (const wx of [-1.7, 1.7]) {
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.08, 2.82), darkSteelMat);
+        frame.position.set(wx, 1.58, 0);
+        cg.add(frame);
+        const pane = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.94, 2.86), glassMat);
+        pane.position.set(wx, 1.58, 0);
+        cg.add(pane);
+      }
+      mobGroup.add(cg);
+      applyTandemEdges(THREE, cg, { thresholdAngle: 28, edgeMaterial });
+      auditEntities.push({ id: name, category: 'facility', obj: cg });
     }
-    mobGroup.add(cg);
-    applyTandemEdges(THREE, cg, { thresholdAngle: 28, edgeMaterial });
-    auditEntities.push({ id: name, category: 'facility', obj: cg });
-  }
 
-  buildNeutralModule('SiteOffice_ModuleA', 11.0, 44.5, containerMatA);
-  buildNeutralModule('SiteOffice_ModuleB', 20.5, 44.5, containerMatB);
+    buildNeutralModule('SiteOffice_ModuleA', 11.0, 44.5, containerMatA);
+    buildNeutralModule('SiteOffice_ModuleB', 20.5, 44.5, containerMatB);
 
-  // Warehouse & Workers' Shelter Pavilion (Z09 Southwest: X in [-30.5, -18.5], Z in [42.1, 46.9])
-  const pavilion = new THREE.Group();
-  pavilion.name = 'SiteWarehousePavilion';
-  pavilion.position.set(-24.5, 0, 44.5);
-  const pavSlab = new THREE.Mesh(new THREE.BoxGeometry(12.0, 0.16, 4.8), concreteMat);
-  pavSlab.position.y = 0.08;
-  pavSlab.receiveShadow = true;
-  pavilion.add(pavSlab);
-  const almox = new THREE.Mesh(new THREE.BoxGeometry(6.0, 2.85, 4.2), panelMat);
-  almox.position.set(-2.6, 1.585, 0);
-  almox.castShadow = almox.receiveShadow = true;
-  pavilion.add(almox);
-  for (const px of [1.2, 5.4]) {
-    for (const pz of [-1.9, 1.9]) {
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.9, 8), postSteelMat);
-      col.position.set(px, 1.61, pz);
-      col.castShadow = true;
-      pavilion.add(col);
+    const pavilion = new THREE.Group();
+    pavilion.name = 'SiteWarehousePavilion';
+    pavilion.position.set(-24.5, 0, 44.5);
+    const pavSlab = new THREE.Mesh(new THREE.BoxGeometry(12.0, 0.16, 4.8), concreteMat);
+    pavSlab.position.y = 0.08;
+    pavSlab.receiveShadow = true;
+    pavilion.add(pavSlab);
+    const almox = new THREE.Mesh(new THREE.BoxGeometry(6.0, 2.85, 4.2), panelMat);
+    almox.position.set(-2.6, 1.585, 0);
+    almox.castShadow = almox.receiveShadow = true;
+    pavilion.add(almox);
+    for (const px of [1.2, 5.4]) {
+      for (const pz of [-1.9, 1.9]) {
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.9, 8), postSteelMat);
+        col.position.set(px, 1.61, pz);
+        col.castShadow = true;
+        pavilion.add(col);
+      }
+    }
+    const pavRoof = new THREE.Mesh(new THREE.BoxGeometry(12.4, 0.18, 5.1), roofSheetMat);
+    pavRoof.position.y = 3.12;
+    pavRoof.castShadow = pavRoof.receiveShadow = true;
+    pavilion.add(pavRoof);
+    mobGroup.add(pavilion);
+    applyTandemEdges(THREE, pavilion, { thresholdAngle: 28, edgeMaterial });
+    auditEntities.push({ id: 'SiteWarehousePavilion', category: 'facility', obj: pavilion });
+  } else {
+    // Clean concrete utility foundation slabs under the real CC0 GLB cabins, containers & generator (Y top = 0.08)
+    const slabs = [
+      [10.5, 44.6, 7.2, 3.6],
+      [20.5, 44.6, 7.2, 3.6],
+      [-24.6, 44.6, 9.6, 3.4],
+      [-14.6, 44.6, 6.2, 2.2],
+      [28.5, 44.6, 2.2, 1.8]
+    ];
+    for (const [sx, sz, sw, sd] of slabs) {
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(sw, 0.08, sd), concreteMat);
+      slab.position.set(sx, 0.04, sz);
+      slab.receiveShadow = true;
+      slab.userData.noTandemEdges = true;
+      mobGroup.add(slab);
     }
   }
-  const pavRoof = new THREE.Mesh(new THREE.BoxGeometry(12.4, 0.18, 5.1), roofSheetMat);
-  pavRoof.position.y = 3.12;
-  pavRoof.castShadow = pavRoof.receiveShadow = true;
-  pavilion.add(pavRoof);
-  mobGroup.add(pavilion);
-  applyTandemEdges(THREE, pavilion, { thresholdAngle: 28, edgeMaterial });
-  auditEntities.push({ id: 'SiteWarehousePavilion', category: 'facility', obj: pavilion });
 
   /* --- C. Phase-Segmented Non-Overlapping Material Laydown Bays (Z05) --- */
   // Bay A: Aggregates (Southwest Clinic-free zone X in [-31.5, -19.5], Z in [31.5, 36.5], d in [22, 390))
@@ -340,15 +354,17 @@ export function buildTandemConstructionSite(THREE, mats, edgeMaterial) {
   const masonryMepGroup = new THREE.Group();
   masonryMepGroup.name = 'BayB2_MasonryAndMep';
   root.add(masonryMepGroup);
-  for (let p = 0; p < 3; p++) {
-    const px = 5.0 + p * 1.85;
-    const pal = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.14, 1.25), woodMat);
-    pal.position.set(px, 0.07, 34.0);
-    masonryMepGroup.add(pal);
-    const blocks = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.10, 1.15), blockMat);
-    blocks.position.set(px, 0.69, 34.0);
-    blocks.castShadow = blocks.receiveShadow = true;
-    masonryMepGroup.add(blocks);
+  if (!useRealGlbs) {
+    for (let p = 0; p < 3; p++) {
+      const px = 5.0 + p * 1.85;
+      const pal = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.14, 1.25), woodMat);
+      pal.position.set(px, 0.07, 34.0);
+      masonryMepGroup.add(pal);
+      const blocks = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.10, 1.15), blockMat);
+      blocks.position.set(px, 0.69, 34.0);
+      blocks.castShadow = blocks.receiveShadow = true;
+      masonryMepGroup.add(blocks);
+    }
   }
   const stockPipeGeo = new THREE.CylinderGeometry(0.09, 0.09, 3.6, 8);
   stockPipeGeo.rotateZ(Math.PI / 2);
@@ -367,14 +383,16 @@ export function buildTandemConstructionSite(THREE, mats, edgeMaterial) {
   const finishingYardGroup = new THREE.Group();
   finishingYardGroup.name = 'BayB3_FinishingCrates';
   root.add(finishingYardGroup);
-  for (let c = 0; c < 4; c++) {
-    const crate = new THREE.Mesh(new THREE.BoxGeometry(1.65, 1.08, 1.25), crateMat);
-    crate.position.set(5.2 + c * 2.25, 0.54, 34.0);
-    crate.castShadow = crate.receiveShadow = true;
-    finishingYardGroup.add(crate);
+  if (!useRealGlbs) {
+    for (let c = 0; c < 4; c++) {
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(1.65, 1.08, 1.25), crateMat);
+      crate.position.set(5.2 + c * 2.25, 0.54, 34.0);
+      crate.castShadow = crate.receiveShadow = true;
+      finishingYardGroup.add(crate);
+    }
+    applyTandemEdges(THREE, finishingYardGroup, { thresholdAngle: 30, edgeMaterial });
+    auditEntities.push({ id: 'BayB3_FinishingCrates', category: 'stockpile', obj: finishingYardGroup });
   }
-  applyTandemEdges(THREE, finishingYardGroup, { thresholdAngle: 30, edgeMaterial });
-  auditEntities.push({ id: 'BayB3_FinishingCrates', category: 'stockpile', obj: finishingYardGroup });
 
   /* --- D. External Utility Runs (Strictly Outside Clinic & Crane Footprints: d in [80, 145)) --- */
   const perimeterInfraGroup = new THREE.Group();
