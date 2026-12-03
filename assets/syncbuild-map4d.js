@@ -1,8 +1,17 @@
 /**
- * SyncBuild 4D — Clean Interactive Mirror for OPUS Ecosystem
+ * SyncBuild 4D — Clean Interactive Mirror for OPUS Ecosystem (Marco 06 Hardened)
  * Real federated IFC model of the Medical-Dental Clinic (EX-CLINICA-3)
- * georeferenced on real 3D terrain + hybrid satellite map in Brasília, DF
- * with Play/Pause and 4D schedule progress bar.
+ * georeferenced on real 3D terrain + hybrid satellite / cartographic map in Brasília, DF
+ * with Play/Pause, 4D schedule progress bar, and real-time solar study.
+ *
+ * Marco 06 Fixes:
+ * - Eliminates disappearing-IFC bug (persistent terrain elevation anchor + strict matrix guard)
+ * - Eliminates translucent floating OSM fill-extrusion volumes & harsh white road overlays
+ * - Eliminates white tile voids (dark terrain-neutral fallback background, clamped overzoom, auto fallback)
+ * - Strict WebGL2 state save/restore around Three.js customLayer render + webglcontextlost recovery
+ * - Removes duplicate DEM source, infinite terrain repaint storm, shadow material leak, & console warnings
+ * - Adds compact compliant attribution control & clean Satellite / Map basemap toggle
+ * - Coordinates with OPUS Render Lifecycle Coordinator to avoid Hero/Map WebGL contention
  */
 
 const MAPLIBRE_CSS = 'https://cdn.jsdelivr.net/npm/maplibre-gl@6.11.2/dist/maplibre-gl.css';
@@ -26,28 +35,40 @@ const COPY = {
   pt: {
     loadingModel: 'Carregando modelo IFC no mapa…',
     loadingError: 'Não foi possível carregar o modelo 4D no momento.',
+    contextLost: 'Restaurando contexto gráfico 3D…',
     playLabel: 'Reproduzir simulação 4D',
     pauseLabel: 'Pausar simulação 4D',
     preStart: 'Implantação do terreno — início da obra',
     completed: 'Clínica Médico-Odontológica concluída · As-Built',
+    modeSat: 'Satélite',
+    modeMap: 'Mapa',
+    modeAria: 'Alternar camada base do mapa',
     dateLocale: 'pt-BR'
   },
   en: {
     loadingModel: 'Loading real IFC model onto terrain map…',
     loadingError: 'Unable to load the 4D model right now.',
+    contextLost: 'Restoring 3D graphics context…',
     playLabel: 'Play 4D simulation',
     pauseLabel: 'Pause 4D simulation',
     preStart: 'Site mobilization — start of construction',
     completed: 'Medical-Dental Clinic completed · As-Built',
+    modeSat: 'Satellite',
+    modeMap: 'Map',
+    modeAria: 'Switch basemap layer',
     dateLocale: 'en-US'
   },
   es: {
     loadingModel: 'Cargando modelo IFC real sobre el mapa con terreno…',
     loadingError: 'No se pudo cargar el modelo 4D en este momento.',
+    contextLost: 'Restaurando contexto gráfico 3D…',
     playLabel: 'Reproducir simulación 4D',
     pauseLabel: 'Pausar simulación 4D',
     preStart: 'Implantación del terreno — inicio de obra',
     completed: 'Clínica Médico-Odontológica concluida · As-Built',
+    modeSat: 'Satélite',
+    modeMap: 'Mapa',
+    modeAria: 'Cambiar capa base del mapa',
     dateLocale: 'es-ES'
   }
 }[LOCALE];
@@ -106,7 +127,7 @@ function tileXY(lon, lat, z) {
   ];
 }
 
-async function loadDemGrid(lon, lat, radius = 320, z = 15) {
+async function loadDemGrid(lon, lat, radius = 260, z = 15) {
   const mpp = (156543.03392 * Math.cos(lat * D2R)) / 2 ** z;
   const [cx, cy] = tileXY(lon, lat, z);
   const d = radius / (mpp * 256);
@@ -215,14 +236,13 @@ async function loadLibraries() {
   return { THREE, ml };
 }
 
-/* ---------- Compact S4DI Binary Model Loader ---------- */
+/* ---------- Compact S4DI Binary Model Loader (Reuses shared buffer if available) ---------- */
 
 async function fetchModelPack(url) {
   const res = await fetch(url);
   if (!res.ok) throw new Error('Model HTTP ' + res.status);
   let buf = await res.arrayBuffer();
   const u8 = new Uint8Array(buf);
-  // Decompress gzip if server delivered raw compressed bytes
   if (u8.length >= 2 && u8[0] === 0x1f && u8[1] === 0x8b) {
     const ds = new DecompressionStream('gzip');
     const stream = new Response(buf).body.pipeThrough(ds);
@@ -261,8 +281,7 @@ async function fetchModelPack(url) {
 
 function addDays(isoDate, days) {
   const [y, m, d] = isoDate.split('-').map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d + Math.round(days)));
-  return dt;
+  return new Date(Date.UTC(y, m - 1, d + Math.round(days)));
 }
 
 function formatDate(dt) {
@@ -280,7 +299,9 @@ const PAUSE_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="tru
 /* ---------- Main SyncBuild 4D Map Mirror Controller ---------- */
 
 async function mountSyncBuildMirror() {
+  const hostSection = document.getElementById('demo-syncbuild');
   const mapEl = document.getElementById('sb-map');
+  const mapStage = mapEl?.closest('.sb-map-stage');
   const loadingEl = document.getElementById('sb-map-loading');
   const loadingTextEl = document.getElementById('sb-map-loading-text');
   const playBtn = document.getElementById('sb-play');
@@ -308,7 +329,7 @@ async function mountSyncBuildMirror() {
   }
 
   const H = pack.header;
-  // Square the Clinic cleanly onto the cleared rectangular urban lot in Asa Norte, Brasília (aligned to street/block grid)
+  // Georeferencing placement strictly isolated to the Map viewer (CLINIC_PROTECTED Hero transform untouched)
   const P = {
     ...H.georef,
     lon: -47.909142,
@@ -324,12 +345,13 @@ async function mountSyncBuildMirror() {
     return [c.r, c.g, c.b];
   });
 
-  // Shared materials matching SyncBuild 4D real appearance & 4D state highlight (#E3A600)
+  // Shared materials matching SyncBuild 4D appearance & active 4D state highlight (#E3A600)
   const doneOpaqueMat = new THREE.MeshPhongMaterial({
     vertexColors: true,
     flatShading: true,
     side: THREE.DoubleSide,
-    shininess: 14,
+    shininess: 16,
+    specular: new THREE.Color(0x28303b),
     polygonOffset: true,
     polygonOffsetFactor: 1,
     polygonOffsetUnits: 1
@@ -338,15 +360,15 @@ async function mountSyncBuildMirror() {
     vertexColors: true,
     flatShading: true,
     transparent: true,
-    opacity: 0.45,
+    opacity: 0.48,
     side: THREE.DoubleSide,
-    shininess: 38,
+    shininess: 42,
     depthWrite: false
   });
   const progOpaqueMat = new THREE.MeshPhongMaterial({
     color: 0xe3a600,
     emissive: 0x5c3e00,
-    emissiveIntensity: 0.25,
+    emissiveIntensity: 0.24,
     flatShading: true,
     side: THREE.DoubleSide,
     shininess: 18,
@@ -360,12 +382,29 @@ async function mountSyncBuildMirror() {
     emissiveIntensity: 0.22,
     flatShading: true,
     transparent: true,
-    opacity: 0.6,
+    opacity: 0.60,
     side: THREE.DoubleSide,
     depthWrite: false
   });
+  const shadowMat = new THREE.MeshBasicMaterial({
+    color: 0x0f172a,
+    transparent: true,
+    opacity: 0.34,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1
+  });
+  const padMat = new THREE.MeshLambertMaterial({
+    color: 0xb4aa9a,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: 2,
+    polygonOffsetUnits: 2
+  });
 
-  // Build 1 BufferGeometry Mesh per (stage, glass) batch using fast flat loops
+  // Build 1 BufferGeometry Mesh per (stage, glass) batch from authentic clinica-4d.s4db
   const { geoms, pos, idx } = pack;
   const meshes = [];
   for (const b of pack.batches) {
@@ -431,7 +470,7 @@ async function mountSyncBuildMirror() {
     meshes.push(mesh);
   }
 
-  // Footprint & urban lot helpers in ENU / LngLat (aligned cleanly to Asa Norte grid)
+  // Footprint & urban lot helpers in ENU / LngLat
   const hullEnu = (grow = 0) => {
     const y = H.bbox[1];
     const pts = H.hull.map(([x, z]) => [
@@ -449,18 +488,18 @@ async function mountSyncBuildMirror() {
   const hullLngLat = hullEnu().map(([e, n]) => offsetLngLat(P.lon, P.lat, e, n));
 
   const bboxBounds = () => {
-    const pts = hullEnu(4).map(([e, n]) => offsetLngLat(P.lon, P.lat, e, n));
+    const pts = hullEnu(5).map(([e, n]) => offsetLngLat(P.lon, P.lat, e, n));
     return [
       [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1]))],
       [Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))]
     ];
   };
 
-  // Load OpenFreeMap Liberty base style (with clean fallback if offline)
+  // Load OpenFreeMap Liberty style with clean fallback & sanitize filter warnings BEFORE map init
   const fallbackStyle = {
     version: 8,
     sources: {},
-    layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#dfe4e8' } }]
+    layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#3f474f' } }]
   };
   let baseStyle = fallbackStyle;
   try {
@@ -468,20 +507,33 @@ async function mountSyncBuildMirror() {
     const timer = setTimeout(() => ac.abort(), 8000);
     const r = await fetch(BASE_STYLE_URL, { signal: ac.signal });
     clearTimeout(timer);
-    if (r.ok) baseStyle = await r.json();
+    if (r.ok) {
+      const parsed = await r.json();
+      if (Array.isArray(parsed.layers)) {
+        // Strip non-essential highway shield layers that emit MapLibre filter type warnings in Brazil
+        parsed.layers = parsed.layers.filter((l) =>
+          !l.id.includes('highway-shield') &&
+          !l.id.includes('road_shield') &&
+          l.type !== 'fill-extrusion'
+        );
+      }
+      baseStyle = parsed;
+    }
   } catch {
     baseStyle = fallbackStyle;
   }
 
-  // Initialize MapLibre GL 3D Map — full interactive pan, zoom, pitch, and 360° rotation, zero attribution banner clutter
+  // Initialize MapLibre GL 3D Map — full pan, zoom, pitch, 360° rotation, compliant compact attribution
   const map = new ml.Map({
     container: mapEl,
     style: baseStyle,
     center: [P.lon, P.lat],
-    zoom: 18.1,
+    zoom: 17.9,
+    minZoom: 14.2,
+    maxZoom: 18.6, // Prevents Esri tile overzoom white voids beyond z18 native resolution
     pitch: 52,
     bearing: 14,
-    maxPitch: 78,
+    maxPitch: 75,
     fadeDuration: 0,
     attributionControl: false,
     dragPan: true,
@@ -495,41 +547,57 @@ async function mountSyncBuildMirror() {
   });
 
   map.addControl(new ml.NavigationControl({ visualizePitch: true, showCompass: true }), 'top-right');
+  map.addControl(new ml.AttributionControl({
+    compact: true,
+    customAttribution: '© Esri World Imagery · AWS Open Data Terrain'
+  }), 'bottom-right');
 
-  // Three.js scene mounted inside MapLibre's WebGL context (same approach as SyncBuild 4D map.js)
+  // Resolve any missing sprite icons cleanly (MapLibre v6 resolver + v5 event fallback -> 0 console warnings)
+  const emptySprite = { width: 1, height: 1, data: new Uint8Array([0, 0, 0, 0]) };
+  if (typeof map.setMissingStyleImageResolver === 'function') {
+    map.setMissingStyleImageResolver(() => emptySprite);
+  }
+  map.on('styleimagemissing', (e) => {
+    if (!e?.id || map.hasImage(e.id)) return;
+    map.addImage(e.id, emptySprite);
+  });
+
+  // Three.js scene mounted inside MapLibre's WebGL context with strict state hygiene
   const scene = new THREE.Scene();
   const camera = new THREE.Camera();
-  const hemi = new THREE.HemisphereLight(0xffffff, 0x9aa3ad, 1.75);
+  const hemi = new THREE.HemisphereLight(0xf6f9fd, 0x8e99a6, 1.55);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xfffaf0, 1.85);
+  const sun = new THREE.DirectionalLight(0xfffaf0, 1.95);
   sun.position.set(-0.45, 1.0, 0.55);
   scene.add(sun);
 
   meshes.forEach((m) => scene.add(m));
 
-  // ENU group for subtle tight foundation base hugging the Clinic walls flush with street/terrain grade
   const enuG = new THREE.Group();
   enuG.matrixAutoUpdate = false;
   scene.add(enuG);
 
-  const floorOff = H.floorOff || 0;
-  // Exact AWS Terrarium elevation under the Clinic footprint (tile 15/12023/17836)
-  let ground = { min: 1103.59, max: 1108.46, mean: 1105.45, range: 4.87 };
+  const floorOff = H.floorOff || 2.215;
+  // Exact AWS Terrarium elevation baseline under the Clinic footprint (tile 15/12023/17836)
+  let ground = { min: 1103.59, max: 1108.46, mean: 1104.75, range: 4.87 };
+  let lastValidTerrainElev = null;
   let padMesh = null;
+  let shadowMesh = null;
+  let lastRenderDiag = { errBefore: 0, errAfter: 0, terrainElev: null, elev: null, renderedFrames: 0 };
 
   function buildFoundationSkirt() {
     if (padMesh) {
       enuG.remove(padMesh);
       padMesh.geometry.dispose();
-      padMesh.material.dispose();
       padMesh = null;
     }
     if (!ground) return;
-    const drop = Math.max(0.6, ground.mean - ground.min + 0.6);
-    const ring = hullEnu(0.45);
+    // Tight foundation skirt dropping below lowest slope point so building sits flush with terrain on all 4 sides
+    const drop = Math.max(1.2, (ground.max - ground.min) * 0.75 + 0.9);
+    const ring = hullEnu(0.25);
     const n = ring.length;
-    const zt = floorOff - 0.04;
-    const zb = floorOff - drop - 0.4;
+    const zt = floorOff - 0.08;
+    const zb = floorOff - drop - 0.6;
     const verts = [];
     for (let k = 0; k < n; k++) {
       const p = ring[k];
@@ -548,17 +616,8 @@ async function mountSyncBuildMirror() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
     g.computeVertexNormals();
-    padMesh = new THREE.Mesh(
-      g,
-      new THREE.MeshLambertMaterial({
-        color: 0xc2b9a8,
-        side: THREE.DoubleSide,
-        polygonOffset: true,
-        polygonOffsetFactor: 2,
-        polygonOffsetUnits: 2
-      })
-    );
-    padMesh.visible = false;
+    padMesh = new THREE.Mesh(g, padMat);
+    padMesh.visible = true;
     enuG.add(padMesh);
   }
 
@@ -569,49 +628,104 @@ async function mountSyncBuildMirror() {
     type: 'custom',
     renderingMode: '3d',
     onAdd(m, gl) {
+      this.map = m;
       this.renderer = new THREE.WebGLRenderer({
         canvas: m.getCanvas(),
         context: gl,
         antialias: true
       });
       this.renderer.autoClear = false;
+      this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    },
+    onRemove() {
+      this.renderer?.dispose?.();
+      this.renderer = null;
     },
     render(gl, args) {
-      const q = map.getTerrain() ? map.queryTerrainElevation([P.lon, P.lat]) : 0;
-      const terrainReady = q != null && Math.abs(q) > 1;
-      if (padMesh) padMesh.visible = terrainReady;
-      if (shadowMesh) shadowMesh.visible = terrainReady;
-      // Seat Clinic flush at natural street/terrain grade (ground.mean) without any raised cake slab
-      const elev = terrainReady
-        ? (ground ? ground.mean : q) + (P.alt || 0) - floorOff
-        : (P.alt || 0) - floorOff + 0.06;
+      if (!this.renderer) return;
+      const hasTerrain = !!map.getTerrain();
+      const q = hasTerrain ? map.queryTerrainElevation([P.lon, P.lat]) : null;
+      if (hasTerrain && Number.isFinite(q) && Math.abs(q) > 100) {
+        lastValidTerrainElev = q;
+      }
+
+      // CRITICAL FIX: Never let a transient null/0 terrain query drop the IFC 1.1 km underground!
+      const seatedTerrainZ = hasTerrain
+        ? (lastValidTerrainElev != null ? lastValidTerrainElev : (ground ? ground.mean : 1104.75))
+        : 0;
+      const elev = seatedTerrainZ + (P.alt || 0) - floorOff + (hasTerrain ? 0.04 : 0.06);
+
+      if (padMesh) padMesh.visible = hasTerrain;
+      if (shadowMesh) shadowMesh.visible = true;
 
       const mc = ml.MercatorCoordinate.fromLngLat([P.lon, P.lat], elev);
       const s = mc.meterInMercatorCoordinateUnits();
       const T = new THREE.Matrix4()
         .makeTranslation(mc.x, mc.y, mc.z)
         .scale(new THREE.Vector3(s, -s, s));
-      const projArr = args?.defaultProjectionData?.mainMatrix || args;
-      const MVP = new THREE.Matrix4().fromArray(projArr).multiply(T).multiply(L_MAT);
 
-      camera.projectionMatrix = MVP;
+      const projArr = args?.defaultProjectionData?.mainMatrix || args?.modelViewProjectionMatrix || args;
+      if (!projArr || projArr.length < 16 || !Number.isFinite(projArr[0])) return;
+
+      const MVP = new THREE.Matrix4().fromArray(projArr).multiply(T).multiply(L_MAT);
+      camera.projectionMatrix.copy(MVP);
       camera.projectionMatrixInverse.copy(MVP).invert();
       enuG.matrix.copy(L_MAT).invert();
       enuG.matrixWorldNeedsUpdate = true;
 
+      // Preserve MapLibre's active depthRange (e.g. [0, 0.976]) & restore WebGL2 VAO/program cleanly after render
+      const prevVao = gl.getParameter ? gl.getParameter(gl.VERTEX_ARRAY_BINDING) : null;
+      const prevProg = gl.getParameter(gl.CURRENT_PROGRAM);
+      const prevDepthRange = gl.getParameter(gl.DEPTH_RANGE);
+      const prevDepthTest = gl.isEnabled(gl.DEPTH_TEST);
+      const prevStencilTest = gl.isEnabled(gl.STENCIL_TEST);
+      const prevScissorTest = gl.isEnabled(gl.SCISSOR_TEST);
+      const prevBlend = gl.isEnabled(gl.BLEND);
+      const prevCull = gl.isEnabled(gl.CULL_FACE);
+
+      const errBefore = gl.getError();
       this.renderer.resetState();
       this.renderer.setViewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
       this.renderer.render(scene, camera);
+      const errAfter = gl.getError();
+
+      // Restore clean WebGL2 state so MapLibre labels & terrain tiles never inherit dirty Three.js VAO/program state
+      this.renderer.resetState();
+      if (gl.bindVertexArray) gl.bindVertexArray(prevVao);
+      gl.useProgram(prevProg);
+      if (prevDepthRange) gl.depthRange(prevDepthRange[0], prevDepthRange[1]);
+      if (prevDepthTest) gl.enable(gl.DEPTH_TEST); else gl.disable(gl.DEPTH_TEST);
+      if (prevStencilTest) gl.enable(gl.STENCIL_TEST); else gl.disable(gl.STENCIL_TEST);
+      if (prevScissorTest) gl.enable(gl.SCISSOR_TEST); else gl.disable(gl.SCISSOR_TEST);
+      if (prevBlend) gl.enable(gl.BLEND); else gl.disable(gl.BLEND);
+      if (prevCull) gl.enable(gl.CULL_FACE); else gl.disable(gl.CULL_FACE);
+      gl.colorMask(true, true, true, true);
+      gl.depthMask(true);
+
+      lastRenderDiag = {
+        errBefore,
+        errAfter,
+        terrainElev: q != null ? +q.toFixed(2) : null,
+        anchoredTerrainZ: +seatedTerrainZ.toFixed(2),
+        elev: +elev.toFixed(2),
+        drawCalls: this.renderer.info.render.calls,
+        tris: this.renderer.info.render.triangles,
+        renderedFrames: lastRenderDiag.renderedFrames + 1
+      };
     }
   };
 
   /* ---------- 4D Schedule State & Real-Time Solar Study (Estudo Solar · Brasília, DF) ---------- */
 
   const totalDays = H.totalDays;
-  let currentDay = H.refDay; // 20/03/2026 (44%) — iconic mid-construction state
+  let currentDay = H.refDay; // 20/03/2026 (44%)
   let playing = false;
+  let isVisible = true;
   let lastFrame = 0;
-  const speedDaysPerSec = 30; // Matches SyncBuild 4D default (1 month/sec)
+  let rafId = null;
+  let basemapMode = 'satellite'; // 'satellite' | 'map'
+  let satTileErrorCount = 0;
+  const speedDaysPerSec = 30;
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   progressRange.min = '0';
@@ -619,19 +733,16 @@ async function mountSyncBuildMirror() {
   progressRange.value = String(currentDay);
 
   let solarHour = solarRange ? Number(solarRange.value) || 10.0 : 10.0;
-  let shadowMesh = null;
   const L_INV = L_MAT.clone().invert();
   const baseHullPts = hullEnu(0);
 
   function computeSunENU(hour) {
-    // Brasília, DF (-15.758°): realistic diurnal arc from East (morning) through North-zenith to West (afternoon)
     const latRad = P.lat * D2R;
-    const decRad = 8 * D2R; // Clear architectural shadow angle year-round
+    const decRad = 8 * D2R;
     const haRad = (hour - 12) * 15 * D2R;
     const sinAlt = Math.sin(latRad) * Math.sin(decRad) + Math.cos(latRad) * Math.cos(decRad) * Math.cos(haRad);
     const alt = Math.max(8 * D2R, Math.asin(Math.max(-1, Math.min(1, sinAlt))));
     const cosAlt = Math.cos(alt);
-    // Azimuth clockwise from North: East = 90°, South = 180°, West = 270°
     const sinAz = (-Math.cos(decRad) * Math.sin(haRad)) / Math.max(0.001, cosAlt);
     const cosAz = (Math.sin(decRad) - Math.sin(latRad) * Math.sin(alt)) / Math.max(0.001, Math.cos(latRad) * cosAlt);
     const az = (Math.atan2(sinAz, cosAz) + Math.PI * 2) % (Math.PI * 2);
@@ -645,21 +756,17 @@ async function mountSyncBuildMirror() {
   }
 
   function updateShadowMesh(sunVec) {
-    if (shadowMesh) {
-      enuG.remove(shadowMesh);
-      shadowMesh.geometry.dispose();
-      shadowMesh = null;
-    }
     const progressRatio = Math.max(0, Math.min(1, currentDay / totalDays));
-    if (progressRatio < 0.04) return;
+    if (progressRatio < 0.04) {
+      if (shadowMesh) shadowMesh.visible = false;
+      return;
+    }
 
-    // Effective vertical height grows smoothly as structural storeys and roof are erected
     const hEff = 2.5 + 11.5 * Math.min(1, progressRatio * 1.35);
     const cot = Math.min(3.2, 1 / Math.max(0.18, Math.tan(sunVec.alt)));
     const dx = -sunVec.e * cot * hEff;
     const dy = -sunVec.n * cot * hEff;
 
-    // Combine footprint hull and sun-shifted roof silhouette via convex hull in ENU
     const allPts = [
       ...baseHullPts,
       ...baseHullPts.map(([e, n]) => [e + dx, n + dy])
@@ -682,7 +789,7 @@ async function mountSyncBuildMirror() {
     const poly = lo.concat(hi);
     if (poly.length < 3) return;
 
-    const zSh = floorOff - 0.015;
+    const zSh = floorOff - 0.02;
     const c = poly.reduce((acc, p) => [acc[0] + p[0] / poly.length, acc[1] + p[1] / poly.length], [0, 0]);
     const verts = [];
     for (let k = 0; k < poly.length; k++) {
@@ -690,40 +797,31 @@ async function mountSyncBuildMirror() {
       const q = poly[(k + 1) % poly.length];
       verts.push(c[0], c[1], zSh, p[0], p[1], zSh, q[0], q[1], zSh);
     }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-    const mat = new THREE.MeshBasicMaterial({
-      color: 0x0f172a,
-      transparent: true,
-      opacity: 0.34,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1
-    });
-    shadowMesh = new THREE.Mesh(g, mat);
-    enuG.add(shadowMesh);
+
+    const newGeo = new THREE.BufferGeometry();
+    newGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    if (shadowMesh) {
+      shadowMesh.geometry.dispose();
+      shadowMesh.geometry = newGeo;
+      shadowMesh.visible = true;
+    } else {
+      // Reuse a single shared shadowMat (zero GPU material leak across 4D frames)
+      shadowMesh = new THREE.Mesh(newGeo, shadowMat);
+      enuG.add(shadowMesh);
+    }
   }
 
   function applySolar(hour) {
     solarHour = Math.max(6.5, Math.min(17.5, hour));
     const sunVec = computeSunENU(solarHour);
 
-    // Transform ENU sun direction into Clinic model space so 3D shading follows real East->West arc
     const dirModel = new THREE.Vector3(sunVec.e, sunVec.n, sunVec.u).transformDirection(L_INV).normalize();
     sun.position.copy(dirModel).multiplyScalar(120);
 
-    // Warm golden-hour color near sunrise/sunset, crisp daylight near midday
     const dayFactor = Math.max(0, Math.min(1, (Math.sin(sunVec.alt) - 0.14) / 0.72));
-    const sunCol = new THREE.Color().setRGB(
-      1.0,
-      0.74 + 0.24 * dayFactor,
-      0.48 + 0.46 * dayFactor
-    );
-    sun.color.copy(sunCol);
-    sun.intensity = 1.25 + 0.85 * dayFactor;
-    hemi.intensity = 1.15 + 0.65 * dayFactor;
+    sun.color.setRGB(1.0, 0.74 + 0.24 * dayFactor, 0.48 + 0.46 * dayFactor);
+    sun.intensity = 1.35 + 0.85 * dayFactor;
+    hemi.intensity = 1.05 + 0.55 * dayFactor;
 
     updateShadowMesh(sunVec);
 
@@ -744,6 +842,7 @@ async function mountSyncBuildMirror() {
 
   function apply4D(day) {
     const d = Math.max(0, Math.min(totalDays, day));
+    currentDay = d;
     for (const mesh of meshes) {
       const st = H.stages[mesh.userData.stage];
       if (d < st.start) {
@@ -787,16 +886,25 @@ async function mountSyncBuildMirror() {
     playBtn.setAttribute('aria-label', playing ? COPY.pauseLabel : COPY.playLabel);
   }
 
+  function cancelTick() {
+    if (rafId != null) {
+      cancelAnimationFrame(rafId);
+      window.clearTimeout(rafId);
+      rafId = null;
+    }
+  }
+
   function scheduleNextTick(fn) {
+    if (!playing || !isVisible || document.hidden) return;
     if (reduceMotion.matches) {
-      window.setTimeout(() => fn(performance.now()), 650);
+      rafId = window.setTimeout(() => { rafId = null; fn(performance.now()); }, 650);
     } else {
-      requestAnimationFrame(fn);
+      rafId = requestAnimationFrame((now) => { rafId = null; fn(now); });
     }
   }
 
   function tick(now) {
-    if (!playing) return;
+    if (!playing || !isVisible || document.hidden) return;
     const dt = Math.min(0.25, Math.max(0, (now - lastFrame) / 1000));
     lastFrame = now;
     currentDay = Math.min(totalDays, currentDay + (reduceMotion.matches ? 15 : dt * speedDaysPerSec));
@@ -819,16 +927,18 @@ async function mountSyncBuildMirror() {
     if (playing) {
       lastFrame = performance.now();
       scheduleNextTick(tick);
+    } else {
+      cancelTick();
     }
   });
 
   progressRange.addEventListener('input', () => {
     if (playing) {
       playing = false;
+      cancelTick();
       syncPlayButton();
     }
-    currentDay = Number(progressRange.value);
-    apply4D(currentDay);
+    apply4D(Number(progressRange.value));
   });
 
   if (solarRange) {
@@ -837,14 +947,87 @@ async function mountSyncBuildMirror() {
     });
   }
 
-  /* ---------- Configure Hybrid Satellite + 3D Terrain + Model Layer ---------- */
+  /* ---------- Basemap Layer Configuration (Zero Translucent Volumes, Zero White Road Clutter) ---------- */
+
+  const styleLayerInventory = { vectorBase: [], roadMinor: [], symbols: [], bgId: null };
+  let basemapToggleBtn = null;
+
+  function applyBasemapMode(mode) {
+    basemapMode = mode === 'map' ? 'map' : 'satellite';
+    const isSat = basemapMode === 'satellite';
+
+    if (map.getLayer('sat')) {
+      map.setLayoutProperty('sat', 'visibility', isSat ? 'visible' : 'none');
+    }
+    if (styleLayerInventory.bgId) {
+      try {
+        map.setPaintProperty(styleLayerInventory.bgId, 'background-color', isSat ? '#3f474f' : '#e6ebf0');
+      } catch { /* ignore */ }
+    }
+    for (const id of styleLayerInventory.vectorBase) {
+      try { map.setLayoutProperty(id, 'visibility', isSat ? 'none' : 'visible'); } catch { /* ignore */ }
+    }
+    for (const id of styleLayerInventory.roadMinor) {
+      try { map.setLayoutProperty(id, 'visibility', isSat ? 'none' : 'visible'); } catch { /* ignore */ }
+    }
+    if (basemapToggleBtn) {
+      basemapToggleBtn.querySelector('[data-mode="satellite"]')?.classList.toggle('is-active', isSat);
+      basemapToggleBtn.querySelector('[data-mode="map"]')?.classList.toggle('is-active', !isSat);
+    }
+    map.triggerRepaint();
+  }
+
+  if (mapStage && !mapStage.querySelector('.sb-basemap-toggle')) {
+    const toggle = document.createElement('div');
+    toggle.className = 'sb-basemap-toggle';
+    toggle.setAttribute('role', 'group');
+    toggle.setAttribute('aria-label', COPY.modeAria);
+    toggle.innerHTML =
+      `<button type="button" class="sb-bm-btn is-active" data-mode="satellite">${COPY.modeSat}</button>` +
+      `<button type="button" class="sb-bm-btn" data-mode="map">${COPY.modeMap}</button>`;
+    toggle.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-mode]');
+      if (!btn) return;
+      applyBasemapMode(btn.dataset.mode);
+    });
+    mapStage.appendChild(toggle);
+    basemapToggleBtn = toggle;
+  }
+
+  map.on('error', (ev) => {
+    // Graceful automatic fallback to clean vector map if satellite tile provider is blocked or rate-limited
+    if (ev?.sourceId === 'sat') {
+      satTileErrorCount++;
+      if (satTileErrorCount >= 4 && basemapMode === 'satellite') {
+        applyBasemapMode('map');
+      }
+    }
+  });
+
+  // WebGL context loss / restoration safety
+  const mapCanvas = map.getCanvas();
+  mapCanvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    cancelTick();
+    if (loadingTextEl) loadingTextEl.textContent = COPY.contextLost;
+    if (loadingEl) loadingEl.classList.remove('is-hidden');
+  }, false);
+  mapCanvas.addEventListener('webglcontextrestored', () => {
+    if (loadingEl) loadingEl.classList.add('is-hidden');
+    apply4D(currentDay);
+    applySolar(solarHour);
+    map.triggerRepaint();
+    if (playing && isVisible && !document.hidden) {
+      lastFrame = performance.now();
+      scheduleNextTick(tick);
+    }
+  }, false);
 
   map.on('load', () => {
     const layers = map.getStyle().layers || [];
     const firstNonBg = layers.find((l) => l.type !== 'background')?.id;
-    const firstSymbol = layers.find((l) => l.type === 'symbol')?.id;
 
-    // Hybrid basemap: high-res satellite under street lines, labels, and 3D context buildings
+    // Satellite raster source under crisp street labels ONLY (zero opaque white road stripes or translucent 3D extrusions!)
     map.addSource('sat', {
       type: 'raster',
       tiles: [SAT_TILES],
@@ -852,54 +1035,59 @@ async function mountSyncBuildMirror() {
       maxzoom: 18,
       attribution: '© Esri World Imagery'
     });
-    map.addLayer({ id: 'sat', type: 'raster', source: 'sat' }, firstNonBg);
+    map.addLayer({
+      id: 'sat',
+      type: 'raster',
+      source: 'sat',
+      paint: { 'raster-fade-duration': 120, 'raster-saturation': -0.05 }
+    }, firstNonBg);
 
     for (const l of layers) {
+      if (l.type === 'background') {
+        styleLayerInventory.bgId = l.id;
+        continue;
+      }
       if (l.type === 'fill-extrusion') {
-        try {
-          map.setPaintProperty(l.id, 'fill-extrusion-color', '#e8edf3');
-          map.setPaintProperty(l.id, 'fill-extrusion-opacity', 0.48);
-        } catch { /* ignore */ }
+        // Hide inconsistent OSM 3D extruded blocks that overlapped roads & terrain
+        try { map.setLayoutProperty(l.id, 'visibility', 'none'); } catch { /* ignore */ }
         continue;
       }
-      if (l.type === 'background' || l.type === 'line' || l.type === 'symbol') {
+      if (l.type === 'symbol') {
+        styleLayerInventory.symbols.push(l.id);
         continue;
       }
-      try {
-        map.setLayoutProperty(l.id, 'visibility', 'none');
-      } catch { /* ignore */ }
+      if (l.type === 'line') {
+        // Hide ALL white/yellow vector road/path/boundary lines in satellite mode so clean aerial imagery shows through
+        styleLayerInventory.roadMinor.push(l.id);
+        continue;
+      }
+      // Vector fills (landcover/park/building footprints) hidden in satellite mode, restored cleanly in Map mode
+      styleLayerInventory.vectorBase.push(l.id);
     }
 
-    // Real 3D Terrain (AWS Terrain Tiles Terrarium) + subtle hillshade
+    // Single real 3D Terrain source (AWS Open Data Terrarium) — eliminates duplicate dem-shade fetches & hillshade glitches
     map.addSource('dem', {
       type: 'raster-dem',
       tiles: [DEM_TILES],
       tileSize: 256,
       maxzoom: 15,
-      encoding: 'terrarium'
+      encoding: 'terrarium',
+      attribution: 'AWS Open Data Terrain'
     });
-    map.addSource('dem-shade', {
-      type: 'raster-dem',
-      tiles: [DEM_TILES],
-      tileSize: 256,
-      maxzoom: 15,
-      encoding: 'terrarium'
-    });
-    map.addLayer(
-      { id: 'relevo', type: 'hillshade', source: 'dem-shade', paint: { 'hillshade-exaggeration': 0.2 } },
-      firstSymbol
-    );
     map.setTerrain({ source: 'dem', exaggeration: 1 });
 
-    // Mount federated IFC 3D model layer
+    // Mount authentic federated IFC 3D model layer
     map.addLayer(customLayer);
 
-    // Frame the Clinic cleanly along the street axis (zero foreground occlusion)
+    // Apply clean Satellite hybrid mode immediately
+    applyBasemapMode('satellite');
+
+    // Frame the Clinic cleanly on its real Brasília Asa Norte parcel
     map.fitBounds(bboxBounds(), {
-      padding: { top: 34, bottom: 26, left: 40, right: 40 },
+      padding: { top: 38, bottom: 28, left: 42, right: 42 },
       pitch: 52,
       bearing: 14,
-      maxZoom: 18.25,
+      maxZoom: 18.0,
       duration: 0
     });
 
@@ -911,33 +1099,94 @@ async function mountSyncBuildMirror() {
       loadingEl.classList.add('is-hidden');
     }
 
-    // Refine exact DEM grid asynchronously
-    loadDemGrid(P.lon, P.lat, 300, 15)
+    // Refine DEM elevation bounds asynchronously for tight foundation skirt fit
+    loadDemGrid(P.lon, P.lat, 240, 15)
       .then((dem) => {
         ground = groundUnder(dem, hullLngLat);
         buildFoundationSkirt();
         map.triggerRepaint();
       })
-      .catch(() => {
-        /* keeps pre-sampled exact Brasília AWS Terrarium ground values */
-      });
+      .catch(() => { /* retains accurate Brasília baseline ground values */ });
   });
 
-  let demRepainted = false;
-  map.on('terrain', () => map.triggerRepaint());
+  // Repaint ONCE when DEM tiles finish initial load (avoids infinite map.on('terrain') repaint storms!)
+  let demLoadedOnce = false;
   map.on('sourcedata', (e) => {
-    if (!demRepainted && e.sourceId === 'dem' && e.isSourceLoaded) {
-      demRepainted = true;
-      map.triggerRepaint();
+    if (!demLoadedOnce && e.sourceId === 'dem' && e.isSourceLoaded) {
+      demLoadedOnce = true;
+      window.setTimeout(() => map.triggerRepaint(), 60);
     }
   });
 
-  window.addEventListener('resize', () => {
-    map.resize();
-  });
+  // Coordinate visibility & resize lifecycle cleanly (suspends playback & heavy repaints when off-screen)
+  const setActive = (active) => {
+    isVisible = active;
+    if (!active) {
+      cancelTick();
+    } else if (playing && !document.hidden) {
+      lastFrame = performance.now();
+      scheduleNextTick(tick);
+    }
+  };
+
+  if (window.__OPUS_COORDINATOR__) {
+    window.__OPUS_COORDINATOR__.register('map4d', {
+      element: hostSection || mapEl,
+      priority: 2,
+      onActiveChange: setActive,
+      dispose: () => {
+        cancelTick();
+        map.remove();
+      }
+    });
+  } else if ('IntersectionObserver' in window && hostSection) {
+    new IntersectionObserver(
+      (entries) => setActive(entries.some((e) => e.isIntersecting)),
+      { rootMargin: '140px 0px', threshold: 0.01 }
+    ).observe(hostSection);
+    document.addEventListener('visibilitychange', () => setActive(isVisible && !document.hidden));
+  }
+
+  if ('ResizeObserver' in window) {
+    new ResizeObserver(() => map.resize()).observe(mapEl);
+  } else {
+    window.addEventListener('resize', () => map.resize());
+  }
+
+  // Lightweight read-only verification API for automated QA across phases, solar & camera transforms
+  window.__OPUS_MAP4D_AUDIT__ = {
+    isReady: () => loadingEl ? loadingEl.classList.contains('is-hidden') : true,
+    setDay: (d) => {
+      playing = false;
+      cancelTick();
+      syncPlayButton();
+      apply4D(d);
+    },
+    setSolar: (h) => applySolar(h),
+    setBasemap: (m) => applyBasemapMode(m),
+    jumpCamera: (opts) => {
+      map.jumpTo(opts);
+      map.triggerRepaint();
+    },
+    getState: () => ({
+      zoom: +map.getZoom().toFixed(2),
+      pitch: +map.getPitch().toFixed(1),
+      bearing: +map.getBearing().toFixed(1),
+      center: [ +map.getCenter().lng.toFixed(6), +map.getCenter().lat.toFixed(6) ],
+      currentDay: Math.round(currentDay),
+      pct: Math.round((currentDay / totalDays) * 100),
+      stage: stageNameEl?.textContent || '',
+      solarHour,
+      basemapMode,
+      visibleBatches: meshes.filter((m) => m.visible).length,
+      totalBatches: meshes.length,
+      satTileErrorCount,
+      renderDiag: lastRenderDiag
+    })
+  };
 }
 
-// Lazy-boot slightly ahead of scroll so initial above-the-fold stays instant
+// Lazy-boot only when the Map section approaches viewport so initial Hero load has 100% GPU/CPU priority
 document.addEventListener('DOMContentLoaded', () => {
   const host = document.getElementById('demo-syncbuild');
   if (!host) return;
@@ -957,7 +1206,7 @@ document.addEventListener('DOMContentLoaded', () => {
           boot();
         }
       },
-      { rootMargin: '600px 0px' }
+      { rootMargin: '220px 0px', threshold: 0.01 }
     );
     io.observe(host);
   } else {

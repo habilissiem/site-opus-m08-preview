@@ -1417,6 +1417,41 @@ button, input {
   to { transform: rotate(360deg); }
 }
 
+.sb-basemap-toggle {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 4;
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.12);
+  backdrop-filter: blur(8px);
+}
+
+.sb-bm-btn {
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font: 600 0.72rem/1 var(--font-sans);
+  padding: 6px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.16s var(--ease), color 0.16s var(--ease);
+}
+
+.sb-bm-btn:hover {
+  color: var(--ink);
+}
+
+.sb-bm-btn.is-active {
+  background: var(--ink);
+  color: #ffffff;
+}
+
 .sb-controls-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);

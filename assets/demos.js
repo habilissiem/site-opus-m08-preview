@@ -54,8 +54,6 @@
         ]
       },
       clashes: {
-        paused: 'Pausado',
-        playing: 'Automático',
         prevAria: 'Imagem anterior do BIM Clashes',
         nextAria: 'Próxima imagem do BIM Clashes',
         slides: [
@@ -147,8 +145,6 @@
         ]
       },
       clashes: {
-        paused: 'Paused',
-        playing: 'Auto-play',
         prevAria: 'Previous BIM Clashes preview',
         nextAria: 'Next BIM Clashes preview',
         slides: [
@@ -240,8 +236,6 @@
         ]
       },
       clashes: {
-        paused: 'Pausado',
-        playing: 'Automático',
         prevAria: 'Imagen anterior de BIM Clashes',
         nextAria: 'Siguiente imagen de BIM Clashes',
         slides: [
@@ -516,7 +510,6 @@
     const titleEl = document.getElementById('clashes-slide-title');
     const descEl = document.getElementById('clashes-slide-desc');
     const counterEl = document.getElementById('clashes-counter');
-    const statusEl = document.getElementById('clashes-status');
     const dotsWrap = document.getElementById('clashes-dots');
     const prevBtn = document.getElementById('clashes-prev');
     const nextBtn = document.getElementById('clashes-next');
@@ -528,6 +521,7 @@
     }));
     let index = 0;
     let paused = false;
+    let inViewport = false;
     let timer = null;
     const INTERVAL_MS = 4500;
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -552,12 +546,6 @@
       });
     };
 
-    const syncStatus = () => {
-      if (!statusEl) return;
-      statusEl.textContent = paused ? T.clashes.paused : T.clashes.playing;
-      statusEl.classList.toggle('is-paused', paused);
-    };
-
     const renderSlide = () => {
       const s = slides[index];
       imgEl.classList.add('is-swapping');
@@ -573,22 +561,22 @@
       renderDots();
     };
 
-    const startAuto = () => {
-      if (reduceMotion) return;
-      stopAuto();
-      timer = window.setInterval(() => {
-        if (!paused) {
-          index = (index + 1) % slides.length;
-          renderSlide();
-        }
-      }, INTERVAL_MS);
-    };
-
     const stopAuto = () => {
       if (timer) {
         window.clearInterval(timer);
         timer = null;
       }
+    };
+
+    const startAuto = () => {
+      if (reduceMotion || !inViewport || document.hidden) return;
+      stopAuto();
+      timer = window.setInterval(() => {
+        if (!paused && inViewport && !document.hidden) {
+          index = (index + 1) % slides.length;
+          renderSlide();
+        }
+      }, INTERVAL_MS);
     };
 
     const goTo = (nextIndex) => {
@@ -597,17 +585,12 @@
       if (!paused) startAuto();
     };
 
-    const setPaused = (state) => {
-      paused = state;
-      syncStatus();
-    };
-
-    // Pause automatically whenever pointer or keyboard focus is over the carousel
-    root.addEventListener('mouseenter', () => setPaused(true));
-    root.addEventListener('mouseleave', () => setPaused(false));
-    root.addEventListener('focusin', () => setPaused(true));
+    // Silently pause automatic advancement while pointer or keyboard focus is on the carousel
+    root.addEventListener('mouseenter', () => { paused = true; });
+    root.addEventListener('mouseleave', () => { paused = false; });
+    root.addEventListener('focusin', () => { paused = true; });
     root.addEventListener('focusout', (e) => {
-      if (!root.contains(e.relatedTarget)) setPaused(false);
+      if (!root.contains(e.relatedTarget)) paused = false;
     });
 
     if (prevBtn) {
@@ -624,22 +607,25 @@
       if (e.key === 'ArrowRight') goTo(index + 1);
     });
 
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) stopAuto();
+      else if (inViewport) startAuto();
+    });
+
     renderSlide();
-    syncStatus();
 
     if ('IntersectionObserver' in window && !reduceMotion) {
       const io = new IntersectionObserver(
         (entries) => {
-          if (entries.some((e) => e.isIntersecting)) {
-            startAuto();
-          } else {
-            stopAuto();
-          }
+          inViewport = entries.some((e) => e.isIntersecting);
+          if (inViewport) startAuto();
+          else stopAuto();
         },
         { threshold: 0.2 }
       );
       io.observe(root);
     } else {
+      inViewport = true;
       startAuto();
     }
   }
