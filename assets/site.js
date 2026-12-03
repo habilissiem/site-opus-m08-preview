@@ -1,45 +1,71 @@
 /**
- * OPUS Ecosystem — Core Site Navigation & Progressive Enhancement UI
+ * OPUS Ecosystem — Core Site Navigation, Bentley-Style Floating Bar & UI
  */
 (function () {
   'use strict';
 
   const header = document.getElementById('site-header');
+  const prodToggle = document.getElementById('nav-products-toggle');
+  const prodMenu = document.getElementById('nav-products-menu');
   const langToggle = document.getElementById('lang-toggle');
   const langMenu = document.getElementById('lang-menu');
   const mobileToggle = document.getElementById('mobile-toggle');
   const mobileDrawer = document.getElementById('mobile-drawer');
   const copyBtn = document.getElementById('copy-email');
 
-  /* 1. Sticky Header Scroll State */
+  /* 1. Sticky Floating Pill Header Scroll State */
   const syncHeaderState = () => {
     if (!header) return;
-    header.classList.toggle('is-scrolled', window.scrollY > 16);
+    header.classList.toggle('is-scrolled', window.scrollY > 18);
   };
   syncHeaderState();
   window.addEventListener('scroll', syncHeaderState, { passive: true });
 
-  /* 2. Language Switcher Popover */
+  /* 2. Bentley-Style Products Dropdown & Language Popover */
+  const closeProductsMenu = () => {
+    if (!prodToggle || !prodMenu) return;
+    prodToggle.setAttribute('aria-expanded', 'false');
+    prodMenu.classList.remove('is-open');
+  };
+
   const closeLangMenu = () => {
     if (!langToggle || !langMenu) return;
     langToggle.setAttribute('aria-expanded', 'false');
     langMenu.classList.remove('is-open');
   };
 
+  if (prodToggle && prodMenu) {
+    prodToggle.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const isOpen = prodToggle.getAttribute('aria-expanded') === 'true';
+      closeLangMenu();
+      prodToggle.setAttribute('aria-expanded', String(!isOpen));
+      prodMenu.classList.toggle('is-open', !isOpen);
+    });
+
+    prodMenu.querySelectorAll('a').forEach((link) => {
+      link.addEventListener('click', () => closeProductsMenu());
+    });
+  }
+
   if (langToggle && langMenu) {
     langToggle.addEventListener('click', (event) => {
       event.stopPropagation();
       const isOpen = langToggle.getAttribute('aria-expanded') === 'true';
+      closeProductsMenu();
       langToggle.setAttribute('aria-expanded', String(!isOpen));
       langMenu.classList.toggle('is-open', !isOpen);
     });
-
-    document.addEventListener('click', (event) => {
-      if (!langMenu.contains(event.target) && !langToggle.contains(event.target)) {
-        closeLangMenu();
-      }
-    });
   }
+
+  document.addEventListener('click', (event) => {
+    if (prodMenu && prodToggle && !prodMenu.contains(event.target) && !prodToggle.contains(event.target)) {
+      closeProductsMenu();
+    }
+    if (langMenu && langToggle && !langMenu.contains(event.target) && !langToggle.contains(event.target)) {
+      closeLangMenu();
+    }
+  });
 
   /* 3. Mobile Drawer Navigation */
   const setMobileOpen = (open) => {
@@ -63,6 +89,7 @@
 
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
+      closeProductsMenu();
       closeLangMenu();
       setMobileOpen(false);
     }
@@ -89,37 +116,13 @@
           }
         });
       },
-      { rootMargin: '-28% 0px -56% 0px', threshold: 0.05 }
+      { rootMargin: '-24% 0px -60% 0px', threshold: 0.04 }
     );
 
     observedSections.forEach(({ section }) => sectionObserver.observe(section));
   }
 
-  /* 5. Demo Quick Filter Pills */
-  const demoPills = Array.from(document.querySelectorAll('[data-demo-filter]'));
-  const demoDmbim = document.getElementById('demo-dmbim');
-  const demoSync = document.getElementById('demo-syncbuild');
-
-  if (demoPills.length > 0 && demoDmbim && demoSync) {
-    const applyDemoFilter = (filter) => {
-      demoPills.forEach((p) => p.classList.toggle('is-active', p.dataset.demoFilter === filter));
-      demoDmbim.hidden = filter === 'syncbuild';
-      demoSync.hidden = filter === 'dmbim';
-      window.dispatchEvent(new Event('resize'));
-    };
-
-    demoPills.forEach((pill) => {
-      pill.addEventListener('click', () => applyDemoFilter(pill.dataset.demoFilter));
-    });
-
-    document.querySelectorAll('[data-jump-demo]').forEach((trigger) => {
-      trigger.addEventListener('click', () => {
-        applyDemoFilter('all');
-      });
-    });
-  }
-
-  /* 6. Scroll Reveal */
+  /* 5. Scroll Reveal */
   const revealNodes = document.querySelectorAll('.reveal');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -135,13 +138,13 @@
           }
         });
       },
-      { rootMargin: '0px 0px -6% 0px', threshold: 0.05 }
+      { rootMargin: '0px 0px -5% 0px', threshold: 0.04 }
     );
 
     revealNodes.forEach((node) => revealObserver.observe(node));
   }
 
-  /* 7. Copy Email with Feedback */
+  /* 6. Copy Email with Feedback */
   if (copyBtn) {
     copyBtn.addEventListener('click', async () => {
       const email = copyBtn.dataset.email || 'comercial@opusecosystem.com.br';
@@ -168,6 +171,18 @@
         window.setTimeout(() => {
           labelNode.textContent = defaultLabel;
         }, 2000);
+      }
+    });
+  }
+
+  /* 7. Hero SyncBuild 4D Video Subtle Progress Sync */
+  const heroVideo = document.getElementById('hero-syncbuild-video');
+  const heroBar = document.getElementById('hero-video-progress');
+  if (heroVideo && heroBar) {
+    heroVideo.addEventListener('timeupdate', () => {
+      if (heroVideo.duration > 0) {
+        const pct = Math.min(100, (heroVideo.currentTime / heroVideo.duration) * 100);
+        heroBar.style.width = `${pct.toFixed(1)}%`;
       }
     });
   }
