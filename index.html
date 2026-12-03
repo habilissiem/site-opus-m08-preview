@@ -232,7 +232,7 @@
   </div>
 
   <main id="main">
-    <!-- HERO: Impact Statement + Static 1:1 Scale SyncBuild 4D Street Showcase -->
+    <!-- HERO: Institutional AECO Opening + Interactive SyncBuild 4D Digital Twin Showcase -->
     <section class="band band--hero" id="home">
       <svg class="corner-art corner-art--tl" viewBox="0 0 360 220" fill="none" aria-hidden="true">
         <rect x="-130" y="16" width="230" height="78" rx="39" fill="#6c1fd6" fill-opacity="0.08"/>
@@ -280,38 +280,84 @@
           </div>
         </div>
 
-        <!-- Bentley-style Hero 4D Video Showcase (static 1:1 scale Clinic grounded on dedicated urban boulevard) -->
-        <div class="hero-media">
-          <video
-            class="hero-media-video"
-            id="hero-syncbuild-video"
-            autoplay
-            muted
-            loop
-            playsinline
-            preload="auto"
-            poster="assets/hero-syncbuild-poster.webp"
-            aria-label="Simulação 4D em escala real gerada no SyncBuild 4D com a Clínica implantada no nível da rua">
-            <source src="assets/hero-syncbuild-4d.mp4" type="video/mp4">
-          </video>
-          <div class="hero-media-scrim" aria-hidden="true"></div>
+        <!-- Interactive SyncBuild 4D Digital Twin Showcase -->
+        <div class="hero-sim-col">
+          <span class="hero-sim-kicker">Tecnologia OPUS em ação</span>
+          <div class="hero-dt" id="hero-digital-twin">
+            <div class="hero-dt-stage">
+              <div class="hero-dt-canvas-wrap" id="hero-dt-canvas-wrap"></div>
+              <div class="hero-dt-loading" id="hero-dt-loading" role="status" aria-live="polite">
+                <span class="hero-dt-spinner" aria-hidden="true"></span>
+                <span id="hero-dt-loading-text">Carregando Digital Twin 4D…</span>
+              </div>
 
-          <div class="hero-media-brand">
-            <img src="assets/syncbuild-logo.svg" alt="Logo SyncBuild 4D" width="28" height="28">
-            <div>
-              <strong>SyncBuild 4D</strong>
-              <span>Simulação 4D planejada · Escala real 1:1</span>
-            </div>
-          </div>
+              <div class="hero-dt-hud-top">
+                <div class="hero-media-brand">
+                  <img src="assets/syncbuild-logo.svg" alt="Logo SyncBuild 4D" width="26" height="26">
+                  <div>
+                    <strong>SyncBuild 4D</strong>
+                    <span>Planejamento construtivo digital</span>
+                  </div>
+                </div>
 
-          <div class="hero-media-bar">
-            <div class="hero-media-meta">
-              <strong>Veja a obra evoluir antes de construir</strong>
-              <span>Cronograma 4D, estudo solar, agente de IA e conexão MCP</span>
+                <div class="hero-dt-top-right">
+                  <div class="hero-dt-cam-bar" role="group" aria-label="Ângulos de câmera">
+                    <button type="button" class="hero-dt-cam-btn is-active" data-cam-preset="cine" aria-pressed="true">Cine</button>
+                    <button type="button" class="hero-dt-cam-btn" data-cam-preset="hero" aria-pressed="false">3/4</button>
+                    <button type="button" class="hero-dt-cam-btn" data-cam-preset="aerial" aria-pressed="false">Aérea</button>
+                    <button type="button" class="hero-dt-cam-btn" data-cam-preset="facade" aria-pressed="false">Fachada</button>
+                    <button type="button" class="hero-dt-cam-btn hero-dt-cam-btn--icon" id="hero-dt-cam-reset" title="Resetar visualização" aria-label="Resetar câmera">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+                    </button>
+                  </div>
+                  <span class="hero-dt-geo-pill" id="hero-dt-geo">Brasília · 15,76°S</span>
+                </div>
+              </div>
             </div>
-            <a class="btn btn--dark btn--compact" href="#demo-syncbuild">Interagir no mapa 3D ↓</a>
-            <div class="hero-video-progress-track" aria-hidden="true">
-              <div class="hero-video-progress-fill" id="hero-video-progress"></div>
+
+            <div class="hero-dt-dock">
+              <div class="hero-dt-row">
+                <div class="hero-dt-transport">
+                  <button type="button" class="hero-dt-play" id="hero-dt-play" aria-label="Pausar simulação 4D" aria-pressed="true">
+                    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+                  </button>
+                  <button type="button" class="hero-dt-icon-btn" id="hero-dt-restart" title="Reiniciar simulação 4D" aria-label="Reiniciar simulação 4D">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+                  </button>
+                  <button type="button" class="hero-dt-icon-btn" id="hero-dt-speed" title="Velocidade da simulação" aria-label="Alterar velocidade da simulação">1×</button>
+                </div>
+
+                <div class="hero-dt-timeline-wrap">
+                  <div class="hero-dt-meta">
+                    <span class="hero-dt-phase" id="hero-dt-phase">05 · Superestrutura</span>
+                    <span class="hero-dt-readouts">
+                      <span id="hero-dt-date">05/03/2026</span>
+                      <span class="hero-dt-pct" id="hero-dt-pct">41%</span>
+                    </span>
+                  </div>
+                  <input class="hero-dt-range" id="hero-dt-progress" type="range" min="0" max="455" step="1" value="185" aria-label="Linha do tempo da construção 4D">
+                </div>
+              </div>
+
+              <div class="hero-dt-solar-row">
+                <button type="button" class="hero-dt-icon-btn hero-dt-icon-btn--solar is-active" id="hero-dt-solar-toggle" aria-pressed="true" title="Ativar ou desativar estudo solar">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+                  <span>Solar</span>
+                </button>
+                <button type="button" class="hero-dt-icon-btn is-active" id="hero-dt-solar-mode" aria-pressed="true" title="Alternar estudo solar automático ou manual">Auto</button>
+                <div class="hero-dt-solar-slider-wrap">
+                  <input class="hero-dt-range hero-dt-range--solar" id="hero-dt-solar-range" type="range" min="6.25" max="17.75" step="0.25" value="9.75" aria-label="Horário do estudo solar">
+                  <span class="hero-dt-solar-time" id="hero-dt-solar-time">09:45</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="hero-dt-footer">
+              <div class="hero-dt-footer-copy">
+                <strong>Antecipe a execução. Visualize o planejamento.</strong>
+                <span>Planejamento 4D, análise solar e inteligência artificial integrada.</span>
+              </div>
+              <a class="btn btn--dark btn--compact" href="#demo-syncbuild">Explorar simulação interativa</a>
             </div>
           </div>
         </div>
@@ -930,6 +976,7 @@
 
   <script src="assets/site.js" defer></script>
   <script src="assets/demos.js" defer></script>
+  <script type="module" src="assets/hero-digital-twin.js"></script>
   <script type="module" src="assets/syncbuild-map4d.js"></script>
 </body>
 </html>
