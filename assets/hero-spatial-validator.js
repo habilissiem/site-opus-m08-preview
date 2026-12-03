@@ -97,9 +97,13 @@ export function computeWorldOBB(THREE, obj) {
   const tmpBox = new THREE.Box3();
   let hasMesh = false;
 
-  obj.traverse((child) => {
-    if (!child.isMesh || !child.visible) return;
-    if (child.userData?.isContactAo || child.userData?.isTandemEdge) return;
+  if (obj.userData?.instancedLocalBox) {
+    localBox.copy(obj.userData.instancedLocalBox);
+    hasMesh = true;
+  } else {
+    obj.traverse((child) => {
+      if (!child.isMesh || !child.visible) return;
+      if (child.userData?.isContactAo || child.userData?.isTandemEdge) return;
     const geo = child.geometry;
     if (!geo) return;
     if (!geo.boundingBox) geo.computeBoundingBox();
@@ -119,9 +123,10 @@ export function computeWorldOBB(THREE, obj) {
       tmpMat.multiplyMatrices(invRoot, child.matrixWorld);
       tmpBox.copy(geo.boundingBox).applyMatrix4(tmpMat);
       localBox.union(tmpBox);
-      hasMesh = true;
-    }
-  });
+        hasMesh = true;
+      }
+    });
+  }
 
   if (!hasMesh || localBox.isEmpty()) return null;
 

@@ -16,7 +16,10 @@
       16.84
     ],
     "optTriangles": 15980,
-    "optMeshes": 12
+    "optMeshes": 12,
+    "m07Bytes": 357748,
+    "m07Sha256": "26211edf77781cc3f33ab81a9a237946584db3c45100aa501322305748b19d02",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   },
   {
     "file": "m04-bldg-glass-tower.glb",
@@ -35,7 +38,10 @@
       30
     ],
     "optTriangles": 4700,
-    "optMeshes": 14
+    "optMeshes": 14,
+    "m07Bytes": 110084,
+    "m07Sha256": "33003c109a1d8f0aeba401a373805da2a7703e65f82272905a5be367cdc323da",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   },
   {
     "file": "m04-bldg-stone-8f.glb",
@@ -54,7 +60,10 @@
       21
     ],
     "optTriangles": 29708,
-    "optMeshes": 7
+    "optMeshes": 7,
+    "m07Bytes": 543632,
+    "m07Sha256": "25dea04a3d9a86007a80bbf1715354cbde5fe779cda2d6560886edbfb1bed7fb",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   },
   {
     "file": "m04-excavator.glb",
@@ -73,7 +82,10 @@
       1.61
     ],
     "optTriangles": 8170,
-    "optMeshes": 24
+    "optMeshes": 24,
+    "m07Bytes": 365936,
+    "m07Sha256": "e4aecd9471335b9a0f7b9a9967a51b91ef7c704ffaebac2b9f2b03e2bd521cdb",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   },
   {
     "file": "m04-backhoe.glb",
@@ -92,7 +104,10 @@
       3.34
     ],
     "optTriangles": 16910,
-    "optMeshes": 11
+    "optMeshes": 11,
+    "m07Bytes": 165752,
+    "m07Sha256": "3acd965fb156e79689da1631483a3fa9c3718c4d7c60554510789c67f97702bb",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   },
   {
     "file": "m04-wheel-loader.glb",
@@ -111,7 +126,10 @@
       3.08
     ],
     "optTriangles": 16632,
-    "optMeshes": 11
+    "optMeshes": 11,
+    "m07Bytes": 145632,
+    "m07Sha256": "d55c838073f97fd97e8c515f9b95524de17a00a1770cdc572d1a5b8d25d64672",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   },
   {
     "file": "m04-road-roller.glb",
@@ -130,7 +148,10 @@
       1.58
     ],
     "optTriangles": 12128,
-    "optMeshes": 10
+    "optMeshes": 10,
+    "m07Bytes": 126224,
+    "m07Sha256": "7693a56462e49e376e66a4da04ddea26222c2c5295c5329cc21fdbf32f8255d6",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   },
   {
     "file": "m04-scissor-lift.glb",
@@ -149,7 +170,10 @@
       1.17
     ],
     "optTriangles": 19994,
-    "optMeshes": 20
+    "optMeshes": 20,
+    "m07Bytes": 163220,
+    "m07Sha256": "0c51fba56c49259b00358b930bd3e657fbea7be661832bd1c203f76dd6b70464",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   },
   {
     "file": "m04-forklift.glb",
@@ -168,7 +192,10 @@
       3.35
     ],
     "optTriangles": 10000,
-    "optMeshes": 4
+    "optMeshes": 4,
+    "m07Bytes": 94760,
+    "m07Sha256": "b05530aab5cae9eb41ea2c816f52a3d8281ae3d6263076695f6c425984b14bc7",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   },
   {
     "file": "m04-car-hatchback.glb",
@@ -187,7 +214,10 @@
       2.08
     ],
     "optTriangles": 23047,
-    "optMeshes": 12
+    "optMeshes": 12,
+    "m07Bytes": 163216,
+    "m07Sha256": "39647c6b3b4aeacdd5effb227e2408208d0a04edf7b50fc55390d13fecff0de3",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   },
   {
     "file": "m04-car-pickup.glb",
@@ -206,7 +236,10 @@
       2.31
     ],
     "optTriangles": 23999,
-    "optMeshes": 14
+    "optMeshes": 14,
+    "m07Bytes": 203056,
+    "m07Sha256": "be73273f5e4f3361ce49bbb9f41fbea2f882b00c5470dad28b7429788ee03365",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   },
   {
     "file": "m04-van-passenger.glb",
@@ -225,7 +258,10 @@
       2.59
     ],
     "optTriangles": 22947,
-    "optMeshes": 16
+    "optMeshes": 16,
+    "m07Bytes": 240152,
+    "m07Sha256": "e2dc4275de126b7fd1c4db1b19e1b722bde5c5b6b78db4e0b2a367a456059844",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   },
   {
     "file": "m04-scale-figure.glb",
@@ -244,7 +280,10 @@
       0.92
     ],
     "optTriangles": 14659,
-    "optMeshes": 1
+    "optMeshes": 1,
+    "m07Bytes": 18304,
+    "m07Sha256": "e0f4034ed5f89a183b3bcbfcf65af9c8bb084142566def8291e6f79a6e7b6959",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   },
   {
     "file": "m04-site-cabin.glb",
@@ -263,7 +302,10 @@
       2.91
     ],
     "optTriangles": 2272,
-    "optMeshes": 6
+    "optMeshes": 6,
+    "m07Bytes": 53732,
+    "m07Sha256": "d23ab1882af699a8515c32443933e38f09c8f5eec3f99a93c11276d6a8a13017",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   },
   {
     "file": "m04-site-toilet.glb",
@@ -282,7 +324,10 @@
       1.14
     ],
     "optTriangles": 3968,
-    "optMeshes": 6
+    "optMeshes": 6,
+    "m07Bytes": 42904,
+    "m07Sha256": "6dc3fbcca993d117744ee174acc7c642b0d2bdb8fe47cdd4bc6697f7efa4fe0e",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   },
   {
     "file": "m04-container-10ft.glb",
@@ -301,7 +346,10 @@
       2.44
     ],
     "optTriangles": 800,
-    "optMeshes": 4
+    "optMeshes": 4,
+    "m07Bytes": 17368,
+    "m07Sha256": "c5dc41da85a0d427ccc0d8a06ee6438d5b83d57e57236e6622d991b634741baf",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   },
   {
     "file": "m04-bench-slatted.glb",
@@ -320,7 +368,10 @@
       0.69
     ],
     "optTriangles": 2540,
-    "optMeshes": 3
+    "optMeshes": 3,
+    "m07Bytes": 43728,
+    "m07Sha256": "d30621e55eb47ff3acbd885cefbacd7a26a368881dc2f3c4db8d546b08e13fdf",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   },
   {
     "file": "m04-seating-modular.glb",
@@ -339,7 +390,10 @@
       0.77
     ],
     "optTriangles": 10919,
-    "optMeshes": 5
+    "optMeshes": 5,
+    "m07Bytes": 182024,
+    "m07Sha256": "593d40fe28091916697065049336f801d426ffb27732f00640a767bedad858ab",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   },
   {
     "file": "m04-bollard-light.glb",
@@ -358,7 +412,10 @@
       0.17
     ],
     "optTriangles": 3198,
-    "optMeshes": 4
+    "optMeshes": 4,
+    "m07Bytes": 30136,
+    "m07Sha256": "989d13d9d828752e61abb53ee1783e93b2d204f3f3f90221c66accaa76bcf046",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   },
   {
     "file": "m04-post-lantern.glb",
@@ -377,7 +434,10 @@
       0.27
     ],
     "optTriangles": 3752,
-    "optMeshes": 6
+    "optMeshes": 6,
+    "m07Bytes": 37380,
+    "m07Sha256": "fec2bf294f3fe5a054a0cd913eee9b4dfd272dc5735388ff4c13f752111ce502",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   },
   {
     "file": "m04-traffic-light.glb",
@@ -396,7 +456,10 @@
       0.66
     ],
     "optTriangles": 3660,
-    "optMeshes": 7
+    "optMeshes": 7,
+    "m07Bytes": 55052,
+    "m07Sha256": "a8fffe0e8c59d5619de95caf70a0dc041ac88ab34503289cfd2e9cbb7bcba697",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   },
   {
     "file": "m04-pedestrian-signal.glb",
@@ -415,7 +478,10 @@
       0.55
     ],
     "optTriangles": 1112,
-    "optMeshes": 6
+    "optMeshes": 6,
+    "m07Bytes": 39540,
+    "m07Sha256": "1fbe76689923c660983a012bdcaf9e9e36630be26b52a60d55cbc28c3b6b83e9",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   },
   {
     "file": "m04-road-barrier.glb",
@@ -434,7 +500,10 @@
       0.64
     ],
     "optTriangles": 3046,
-    "optMeshes": 1
+    "optMeshes": 1,
+    "m07Bytes": 42432,
+    "m07Sha256": "86d36c5570cf487bebe8e645bca15093a1af2b6231a35f03b4427b3c969b70ec",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   },
   {
     "file": "m04-tree-linden.glb",
@@ -453,7 +522,10 @@
       7.01
     ],
     "optTriangles": 7712,
-    "optMeshes": 4
+    "optMeshes": 4,
+    "m07Bytes": 166588,
+    "m07Sha256": "a0cc07b332e9bb61243126ee2bb65e6da4d67ea2ea75d071f762fb4187260661",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   },
   {
     "file": "m04-tree-palm.glb",
@@ -472,7 +544,10 @@
       5.33
     ],
     "optTriangles": 8516,
-    "optMeshes": 3
+    "optMeshes": 3,
+    "m07Bytes": 39024,
+    "m07Sha256": "3af75f84c2d2edd3a51c553a519f14c5de2069e131c18dd1153f6ef1febd9200",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   },
   {
     "file": "m04-pallet-wrapped.glb",
@@ -491,7 +566,10 @@
       0.81
     ],
     "optTriangles": 1008,
-    "optMeshes": 5
+    "optMeshes": 5,
+    "m07Bytes": 24016,
+    "m07Sha256": "6dd63d5daa78e31d80ab3864d013eff3fe292634d2ec23fcf8f2ea55a897e832",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   },
   {
     "file": "m04-generator.glb",
@@ -510,6 +588,9 @@
       0.56
     ],
     "optTriangles": 6357,
-    "optMeshes": 2
+    "optMeshes": 2,
+    "m07Bytes": 170120,
+    "m07Sha256": "c2f4efd18cac72ab645d5e901e2cefd9c3dcb21af42efc32b1d9cb3077457adf",
+    "m07Compression": "dequantize + MeshoptSimplifier + uniform_swatch_bake + COLOR_0_merge + KHR_mesh_quantization + EXT_meshopt_compression + offline_tandem_edges"
   }
 ]
