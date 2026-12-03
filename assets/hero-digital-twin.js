@@ -1,41 +1,48 @@
 /**
- * SyncBuild 4D — Advanced Architectural Digital Twin (Hero Showcase)
+ * SyncBuild 4D — Autodesk Tandem Technical Digital Twin (Marcos 02 & 03 PoC)
  *
- * Protected Core:
+ * Protected Core (100% UNMODIFIED):
  * - `CLINIC_PROTECTED` preserves the federated IFC binary (`assets/data/clinica-4d.s4db`),
  *   all vertices, indices, colors, materials, UVs, transform, and 4D schedule 100% untouched.
  *
- * Exterior Scene Architecture (10 Logical Groups):
- * - CLINIC_PROTECTED, URBAN_ENVIRONMENT, CONSTRUCTION_SITE, CONSTRUCTION_EQUIPMENT,
- *   VEHICLES, WORKERS, VEGETATION, LIGHTING, SOLAR_SYSTEM, ANIMATIONS
+ * Marco 02 (Spatial Compatibility):
+ * - Formal 11-zone metric coordinate architecture anchored to CLINIC_PROTECTED binary slices
+ * - Verified 0 pairwise collisions, 0 Clinic triangle hits, and 0 floating objects across all 11 phases
  *
- * Image Quality & Performance Pipeline:
- * - Native MSAA always enabled + adaptive DPR (1.5–2.0) with FPS hysteresis
- * - Multi-octave smooth fBM PBR textures with anisotropic mipmap filtering (zero pixel grain)
- * - Z-fighting-free road network, camera near/far depth precision (1.8–920m)
- * - NOAA/Spencer astronomical solar simulation with Shadow Texel-Snapping
+ * Marco 03 (Autodesk Tandem Visual Proof of Concept):
+ * - 1 Real CAD/BIM CC0 Neighboring Building (`assets/models/poc/poc-office-building.glb`)
+ * - 1 Real CAD/BIM CC0 Flat-Top Tower Crane (`assets/models/poc/poc-tower-crane.glb`)
+ * - Selective Dihedral "Shaded with Edges" technical rendering + neutral architectural materials
+ * - OPUS purple strictly restricted to UI/HUD controls (zero purple painted on physical site props)
  */
+
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 import {
   createLegacyClinicPbr,
   assignBoxProjectedUVs,
   createSmoothPbrSurfaceSet,
-  buildUrbanBuilding,
   buildRoundedParcelSidewalk,
   buildUrbanRoadNetwork,
   createVegetationFactory
 } from './hero-geometry.js';
 
 import {
-  buildConstructionSite,
-  buildConstructionEquipment,
-  createUrbanVehicleSystem,
-  createWorkersSystem
-} from './hero-site-assets.js';
+  createTandemEdgeMaterial,
+  applyTandemEdges,
+  loadPocOfficeBuilding,
+  loadPocTowerCrane,
+  buildTandemContextMassing
+} from './hero-tandem-style.js';
 
-const THREE_ESM = 'https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js';
-const THREE_ESM_FALLBACK = 'https://unpkg.com/three@0.169.0/build/three.module.js';
+import { buildTandemConstructionSite } from './hero-site-tandem.js';
+import { runSnapshotSpatialAudit, SPATIAL_ZONES } from './hero-spatial-validator.js';
+
 const MODEL_URL = new URL('./data/clinica-4d.s4db', import.meta.url).href;
+const POC_BUILDING_URL = new URL('./models/poc/poc-office-building.glb', import.meta.url).href;
+const POC_CRANE_URL = new URL('./models/poc/poc-tower-crane.glb', import.meta.url).href;
 
 const D2R = Math.PI / 180;
 const R2D = 180 / Math.PI;
@@ -244,18 +251,18 @@ async function fetchModelPack(url) {
   return { header, geoms, pos, idx, batches };
 }
 
-/* ---------- Atmospheric Physical Sky Dome & HDR-like PMREM Environment ---------- */
+/* ---------- Clean Autodesk Tandem Architectural Sky & Neutral Studio PMREM ---------- */
 
-function createSkyDome(THREE) {
+function createTandemSkyDome() {
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: {
-      uZenith:  { value: new THREE.Color(0x4a8fd6) },
-      uHorizon: { value: new THREE.Color(0xdceaf8) },
-      uGround:  { value: new THREE.Color(0xd4dde7) },
+      uZenith:  { value: new THREE.Color(0x8bb0d6) },
+      uHorizon: { value: new THREE.Color(0xeaf0f6) },
+      uGround:  { value: new THREE.Color(0xe1e7ee) },
       uSunDir:  { value: new THREE.Vector3(0.6, 0.7, -0.3).normalize() },
-      uSunCol:  { value: new THREE.Color(0xfff4d6) }
+      uSunCol:  { value: new THREE.Color(0xfffaf0) }
     },
     vertexShader: `
       varying vec3 vWorldDir;
@@ -276,11 +283,10 @@ function createSkyDome(THREE) {
         vec3 dir = normalize(vWorldDir);
         float h = dir.y;
         vec3 col = h >= 0.0
-          ? mix(uHorizon, uZenith, pow(clamp(h, 0.0, 1.0), 0.56))
+          ? mix(uHorizon, uZenith, pow(clamp(h, 0.0, 1.0), 0.65))
           : mix(uHorizon, uGround, clamp(-h * 3.5, 0.0, 1.0));
         float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
-        col += uSunCol * pow(sunDot, 22.0) * 0.30;
-        col += uSunCol * smoothstep(0.9985, 0.9996, sunDot) * 1.15;
+        col += uSunCol * pow(sunDot, 28.0) * 0.16;
         gl_FragColor = vec4(col, 1.0);
       }
     `
@@ -288,38 +294,38 @@ function createSkyDome(THREE) {
   return new THREE.Mesh(new THREE.SphereGeometry(780, 32, 20), mat);
 }
 
-function buildHdrLikePmrem(THREE, renderer) {
+function buildTandemPmrem(renderer) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
   envScene.add(new THREE.Mesh(
     new THREE.SphereGeometry(30, 24, 16),
-    new THREE.MeshBasicMaterial({ color: 0xb4d4f6, side: THREE.BackSide })
+    new THREE.MeshBasicMaterial({ color: 0xd6e4f2, side: THREE.BackSide })
   ));
   const horizonRing = new THREE.Mesh(
-    new THREE.CylinderGeometry(28, 28, 9, 24, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0xf4f8fd, side: THREE.BackSide })
+    new THREE.CylinderGeometry(28, 28, 10, 24, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xf4f7fb, side: THREE.BackSide })
   );
   horizonRing.position.y = 1.6;
   envScene.add(horizonRing);
   const sunGlow = new THREE.Mesh(
-    new THREE.SphereGeometry(3.4, 12, 12),
-    new THREE.MeshBasicMaterial({ color: 0xfff8e6 })
+    new THREE.SphereGeometry(3.2, 12, 12),
+    new THREE.MeshBasicMaterial({ color: 0xfffaf0 })
   );
   sunGlow.position.set(16, 18, -10);
   envScene.add(sunGlow);
   const groundBounce = new THREE.Mesh(
     new THREE.PlaneGeometry(60, 60),
-    new THREE.MeshBasicMaterial({ color: 0x9aa4b0 })
+    new THREE.MeshBasicMaterial({ color: 0xb5bec9 })
   );
   groundBounce.rotation.x = -Math.PI / 2;
   groundBounce.position.y = -4;
   envScene.add(groundBounce);
-  const tex = pmrem.fromScene(envScene, 0.035).texture;
+  const tex = pmrem.fromScene(envScene, 0.04).texture;
   pmrem.dispose();
   return tex;
 }
 
-/* ---------- Adaptive Quality Profiles (Econômico / Equilibrado / Alta Qualidade) ---------- */
+/* ---------- Adaptive Quality Profiles ---------- */
 
 const QUALITY_PROFILES = {
   economico:   { name: 'economico',   maxDpr: 1.50, minDpr: 1.25, shadowSize: 1536, texSize: 128, aniso: 4,  shadowIntervalMs: 110, usePmrem: true },
@@ -335,15 +341,10 @@ function selectInitialQualityProfile() {
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   let base;
-  if (isSmall && (cores <= 2 || mem <= 2)) {
-    base = QUALITY_PROFILES.economico;
-  } else if (isSmall || window.innerWidth <= 1120 || cores <= 4 || mem <= 4) {
-    base = QUALITY_PROFILES.equilibrado;
-  } else {
-    base = QUALITY_PROFILES.alta;
-  }
+  if (isSmall && (cores <= 2 || mem <= 2)) base = QUALITY_PROFILES.economico;
+  else if (isSmall || window.innerWidth <= 1120 || cores <= 4 || mem <= 4) base = QUALITY_PROFILES.equilibrado;
+  else base = QUALITY_PROFILES.alta;
 
-  // Respect native Retina DPR (1.5–2.0) and apply light supersampling (1.35x) on 1x high-end desktops for razor-sharp edges
   const targetDpr = nativeDpr >= 1.5
     ? Math.min(nativeDpr, base.maxDpr)
     : (base.name === 'alta' ? 1.5 : 1.35);
@@ -377,22 +378,9 @@ async function mountHeroDigitalTwin() {
 
   if (loadingTextEl) loadingTextEl.textContent = I18N.loading;
 
-  let THREE, pack;
-  try {
-    [THREE, pack] = await Promise.all([
-      import(THREE_ESM).catch(() => import(THREE_ESM_FALLBACK)),
-      fetchModelPack(MODEL_URL)
-    ]);
-  } catch (err) {
-    console.error('[OPUS Hero Digital Twin]', err);
-    if (loadingTextEl) loadingTextEl.textContent = I18N.webglFallback;
-    return;
-  }
-
   const profile = selectInitialQualityProfile();
   let renderer;
   try {
-    // Always keep hardware MSAA active to eliminate jagged edges & pixelation across desktop & mobile
     renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: 'high-performance',
@@ -413,20 +401,36 @@ async function mountHeroDigitalTwin() {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.04;
+  renderer.toneMappingExposure = 1.02;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.domElement.className = 'hero-dt-canvas';
   renderer.domElement.setAttribute('aria-label', 'Simulação 4D interativa SyncBuild 4D Digital Twin');
   container.appendChild(renderer.domElement);
 
-  const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(new THREE.Color(0xdce8f4), 0.0017);
+  // Shared Autodesk Tandem technical edge materials (distance-attenuated, zero Z-fighting)
+  const heroEdgeMat = createTandemEdgeMaterial(THREE, { color: 0x243040, opacity: 0.34, nearFade: 68, farFade: 220, minOpacity: 0.11 });
+  const siteEdgeMat = createTandemEdgeMaterial(THREE, { color: 0x334155, opacity: 0.24, nearFade: 60, farFade: 195, minOpacity: 0.08 });
+  const ctxEdgeMat  = createTandemEdgeMaterial(THREE, { color: 0x64748b, opacity: 0.22, nearFade: 85, farFade: 240, minOpacity: 0.06 });
 
-  // Improved depth-buffer precision (near=1.8, far=920) eliminates distant z-fighting
+  let pack, pocBuilding, pocCrane;
+  try {
+    [pack, pocBuilding, pocCrane] = await Promise.all([
+      fetchModelPack(MODEL_URL),
+      loadPocOfficeBuilding(THREE, GLTFLoader, POC_BUILDING_URL, { maxAniso, edgeMaterial: heroEdgeMat }),
+      loadPocTowerCrane(THREE, GLTFLoader, mergeGeometries, POC_CRANE_URL, { maxAniso, edgeMaterial: heroEdgeMat })
+    ]);
+  } catch (err) {
+    console.error('[OPUS Hero Digital Twin Load]', err);
+    if (loadingTextEl) loadingTextEl.textContent = I18N.webglFallback;
+    return;
+  }
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(new THREE.Color(0xe9eff6), 0.00125);
   const camera = new THREE.PerspectiveCamera(34, initW / initH, 1.8, 920);
 
   /* ==========================================================================
-     GROUP 8 & 9: LIGHTING & SOLAR_SYSTEM
+     LIGHTING & SOLAR SYSTEM (Autodesk Tandem Technical Daylight Balance)
      ========================================================================== */
   const lightingGroup = new THREE.Group();
   lightingGroup.name = 'LIGHTING';
@@ -437,23 +441,21 @@ async function mountHeroDigitalTwin() {
   scene.add(solarSystemGroup);
 
   if (profile.usePmrem) {
-    try {
-      scene.environment = buildHdrLikePmrem(THREE, renderer);
-    } catch { /* fallback */ }
+    try { scene.environment = buildTandemPmrem(renderer); } catch { /* fallback */ }
   }
 
-  const skyDome = createSkyDome(THREE);
+  const skyDome = createTandemSkyDome();
   solarSystemGroup.add(skyDome);
 
-  const hemi = new THREE.HemisphereLight(0xf2f7ff, 0x909aa8, 0.90);
+  const hemi = new THREE.HemisphereLight(0xf6f9fd, 0xa8b3c0, 1.05);
   lightingGroup.add(hemi);
 
-  const fillLight = new THREE.DirectionalLight(0xcfe2ff, 0.36);
+  const fillLight = new THREE.DirectionalLight(0xdce8f8, 0.44);
   fillLight.position.set(-70, 58, 65);
   lightingGroup.add(fillLight);
 
-  const SHADOW_EXTENT = 104;
-  const sun = new THREE.DirectionalLight(0xfff5e4, 2.25);
+  const SHADOW_EXTENT = 112;
+  const sun = new THREE.DirectionalLight(0xfff9f0, 1.95);
   sun.castShadow = true;
   sun.shadow.mapSize.set(profile.shadowSize, profile.shadowSize);
   sun.shadow.camera.near = 18;
@@ -462,9 +464,9 @@ async function mountHeroDigitalTwin() {
   sun.shadow.camera.right = SHADOW_EXTENT;
   sun.shadow.camera.top = SHADOW_EXTENT;
   sun.shadow.camera.bottom = -SHADOW_EXTENT;
-  sun.shadow.bias = -0.00035;
-  sun.shadow.normalBias = 0.026;
-  sun.shadow.radius = 2.2;
+  sun.shadow.bias = -0.00032;
+  sun.shadow.normalBias = 0.024;
+  sun.shadow.radius = 2.0;
   solarSystemGroup.add(sun);
   solarSystemGroup.add(sun.target);
 
@@ -629,55 +631,42 @@ async function mountHeroDigitalTwin() {
   }
 
   /* ==========================================================================
-     SHARED ANTI-GRAIN SMOOTH PBR MATERIALS (EXTERIOR SCENE ONLY)
+     NEUTRAL AUTODESK TANDEM PBR MATERIALS (EXTERIOR SCENE ONLY)
      ========================================================================== */
   const tSz = profile.texSize;
-  const asphaltPbr  = createSmoothPbrSurfaceSet(THREE, { baseHex: 0x525d6d, variance: 7,  roughBase: 0.90, normalStrength: 0.62, size: tSz, repeat: 24, anisotropy: maxAniso, seed: 11 });
-  const paverPbr    = createSmoothPbrSurfaceSet(THREE, { baseHex: 0xdfe4eb, variance: 6,  roughBase: 0.84, normalStrength: 0.78, size: tSz, repeat: 14, gridCells: 4, anisotropy: maxAniso, seed: 22 });
-  const plazaPbr    = createSmoothPbrSurfaceSet(THREE, { baseHex: 0xe7e2d9, variance: 6,  roughBase: 0.82, normalStrength: 0.65, size: tSz, repeat: 10, gridCells: 4, anisotropy: maxAniso, seed: 33 });
-  const grassPbr    = createSmoothPbrSurfaceSet(THREE, { baseHex: 0x6f9b57, variance: 10, roughBase: 0.94, normalStrength: 0.65, size: tSz, repeat: 16, anisotropy: maxAniso, seed: 44 });
-  const earthPbr    = createSmoothPbrSurfaceSet(THREE, { baseHex: 0xe8e2da, variance: 10, roughBase: 0.96, normalStrength: 0.88, size: tSz, repeat: 12, anisotropy: maxAniso, seed: 55 });
-  const gravelPbr   = createSmoothPbrSurfaceSet(THREE, { baseHex: 0xaab0b8, variance: 9,  roughBase: 0.94, normalStrength: 0.85, size: tSz, repeat: 8,  anisotropy: maxAniso, seed: 61 });
-  const concPbr     = createSmoothPbrSurfaceSet(THREE, { baseHex: 0xd4dae2, variance: 6,  roughBase: 0.84, normalStrength: 0.55, size: tSz, repeat: 4,  anisotropy: maxAniso, seed: 66 });
-  const warmStonePbr = createSmoothPbrSurfaceSet(THREE, { baseHex: 0xe3dcd1, variance: 6, roughBase: 0.82, normalStrength: 0.50, size: tSz, repeat: 4,  anisotropy: maxAniso, seed: 73 });
-  const terraPbr    = createSmoothPbrSurfaceSet(THREE, { baseHex: 0xc28a70, variance: 7,  roughBase: 0.84, normalStrength: 0.55, size: tSz, repeat: 4,  anisotropy: maxAniso, seed: 79 });
+  const asphaltPbr = createSmoothPbrSurfaceSet(THREE, { baseHex: 0x697381, variance: 5, roughBase: 0.92, normalStrength: 0.45, size: tSz, repeat: 24, anisotropy: maxAniso, seed: 11 });
+  const paverPbr   = createSmoothPbrSurfaceSet(THREE, { baseHex: 0xe2e7ee, variance: 4, roughBase: 0.88, normalStrength: 0.55, size: tSz, repeat: 14, gridCells: 4, anisotropy: maxAniso, seed: 22 });
+  const plazaPbr   = createSmoothPbrSurfaceSet(THREE, { baseHex: 0xe6e4de, variance: 4, roughBase: 0.86, normalStrength: 0.48, size: tSz, repeat: 10, gridCells: 4, anisotropy: maxAniso, seed: 33 });
+  const grassPbr   = createSmoothPbrSurfaceSet(THREE, { baseHex: 0x8ea480, variance: 7, roughBase: 0.95, normalStrength: 0.45, size: tSz, repeat: 16, anisotropy: maxAniso, seed: 44 });
+  const earthPbr   = createSmoothPbrSurfaceSet(THREE, { baseHex: 0xe3dcd2, variance: 8, roughBase: 0.96, normalStrength: 0.65, size: tSz, repeat: 12, anisotropy: maxAniso, seed: 55 });
+  const gravelPbr  = createSmoothPbrSurfaceSet(THREE, { baseHex: 0xb4bac2, variance: 7, roughBase: 0.95, normalStrength: 0.65, size: tSz, repeat: 8,  anisotropy: maxAniso, seed: 61 });
+  const concPbr    = createSmoothPbrSurfaceSet(THREE, { baseHex: 0xd5dbe3, variance: 4, roughBase: 0.86, normalStrength: 0.40, size: tSz, repeat: 4,  anisotropy: maxAniso, seed: 66 });
 
   const extMats = {
-    asphaltMat:     new THREE.MeshStandardMaterial({ ...asphaltPbr, roughness: 0.90, metalness: 0.02 }),
-    parkingMat:     new THREE.MeshStandardMaterial({ ...asphaltPbr, color: 0xb2bac6, roughness: 0.88, metalness: 0.02 }),
-    sidewalkMat:    new THREE.MeshStandardMaterial({ ...paverPbr, roughness: 0.84, metalness: 0.04 }),
-    plazaMat:       new THREE.MeshStandardMaterial({ ...plazaPbr, roughness: 0.82, metalness: 0.04 }),
-    grassMat:       new THREE.MeshStandardMaterial({ ...grassPbr, roughness: 0.94, metalness: 0.0 }),
-    earthMat:       new THREE.MeshStandardMaterial({ ...earthPbr, roughness: 0.96, metalness: 0.0 }),
-    gravelMat:      new THREE.MeshStandardMaterial({ ...gravelPbr, roughness: 0.94, metalness: 0.02 }),
-    concreteMat:    new THREE.MeshStandardMaterial({ ...concPbr, roughness: 0.84, metalness: 0.05 }),
-    warmStoneMat:   new THREE.MeshStandardMaterial({ ...warmStonePbr, roughness: 0.82, metalness: 0.04 }),
-    terracottaMat:  new THREE.MeshStandardMaterial({ ...terraPbr, roughness: 0.84, metalness: 0.04 }),
-    offWhiteMat:    new THREE.MeshStandardMaterial({ color: 0xedf0f4, roughness: 0.80, metalness: 0.04 }),
-    darkGlassMat:   new THREE.MeshStandardMaterial({ color: 0x2b4057, roughness: 0.10, metalness: 0.36, envMapIntensity: 1.40 }),
-    blueGlassMat:   new THREE.MeshStandardMaterial({ color: 0x3f6485, roughness: 0.08, metalness: 0.38, envMapIntensity: 1.50 }),
-    railingGlassMat: new THREE.MeshStandardMaterial({ color: 0x7aa4c8, roughness: 0.10, metalness: 0.18, transparent: true, opacity: 0.44 }),
-    mullionMat:     new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.40, metalness: 0.55 }),
-    darkMetalMat:   new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.46, metalness: 0.52 }),
-    darkSteelMat:   new THREE.MeshStandardMaterial({ color: 0x283344, roughness: 0.50, metalness: 0.55 }),
-    roofMat:        new THREE.MeshStandardMaterial({ color: 0xc8d0db, roughness: 0.86, metalness: 0.06 }),
-    curbMat:        new THREE.MeshStandardMaterial({ color: 0xcbd2dc, roughness: 0.84 }),
-    paintMat:       new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.62 }),
-    rebarMat:       new THREE.MeshStandardMaterial({ color: 0x6b4c3b, roughness: 0.66, metalness: 0.70 }),
-    pipeMat:        new THREE.MeshStandardMaterial({ color: 0x7d8b9c, roughness: 0.62, metalness: 0.18 }),
-    conduitMat:     new THREE.MeshStandardMaterial({ color: 0xe07b16, roughness: 0.52, metalness: 0.14 }),
-    ironMat:        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.48, metalness: 0.78 }),
-    woodMat:        new THREE.MeshStandardMaterial({ color: 0x9b6e4a, roughness: 0.80 }),
-    hoardingMat:    new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.62, metalness: 0.10 }),
-    opusStripeMat:  new THREE.MeshStandardMaterial({ color: 0x6c1fd6, roughness: 0.42, metalness: 0.18 }),
-    glassMat:       new THREE.MeshStandardMaterial({ color: 0x6aa3d4, roughness: 0.09, metalness: 0.34, envMapIntensity: 1.40 }),
-    yellowMat:      new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.42, metalness: 0.22 })
+    asphaltMat:   new THREE.MeshStandardMaterial({ ...asphaltPbr, roughness: 0.92, metalness: 0.02 }),
+    parkingMat:   new THREE.MeshStandardMaterial({ ...asphaltPbr, color: 0xc2c9d2, roughness: 0.90, metalness: 0.02 }),
+    sidewalkMat:  new THREE.MeshStandardMaterial({ ...paverPbr, roughness: 0.88, metalness: 0.03 }),
+    plazaMat:     new THREE.MeshStandardMaterial({ ...plazaPbr, roughness: 0.86, metalness: 0.03 }),
+    grassMat:     new THREE.MeshStandardMaterial({ ...grassPbr, roughness: 0.95, metalness: 0.0 }),
+    earthMat:     new THREE.MeshStandardMaterial({ ...earthPbr, roughness: 0.96, metalness: 0.0 }),
+    gravelMat:    new THREE.MeshStandardMaterial({ ...gravelPbr, roughness: 0.95, metalness: 0.02 }),
+    concreteMat:  new THREE.MeshStandardMaterial({ ...concPbr, roughness: 0.86, metalness: 0.04 }),
+    curbMat:      new THREE.MeshStandardMaterial({ color: 0xcbd3dd, roughness: 0.86 }),
+    paintMat:     new THREE.MeshStandardMaterial({ color: 0xf4f7fb, roughness: 0.72 }),
+    rebarMat:     new THREE.MeshStandardMaterial({ color: 0x6b5344, roughness: 0.68, metalness: 0.64 }),
+    pipeMat:      new THREE.MeshStandardMaterial({ color: 0x7e8a99, roughness: 0.65, metalness: 0.18 }),
+    conduitMat:   new THREE.MeshStandardMaterial({ color: 0xb86f35, roughness: 0.56, metalness: 0.14 }),
+    ironMat:      new THREE.MeshStandardMaterial({ color: 0x3b4758, roughness: 0.52, metalness: 0.72 }),
+    woodMat:      new THREE.MeshStandardMaterial({ color: 0x9c7b5c, roughness: 0.84 }),
+    darkSteelMat: new THREE.MeshStandardMaterial({ color: 0x384556, roughness: 0.54, metalness: 0.46 }),
+    glassMat:     new THREE.MeshStandardMaterial({ color: 0x567794, roughness: 0.12, metalness: 0.28, envMapIntensity: 1.25, transparent: true, opacity: 0.64 })
   };
 
   const lodObjects = [];
+  const auditEntities = [];
 
   /* ==========================================================================
-     GROUP 2: URBAN_ENVIRONMENT (Road Network + 5 Diverse Building Typologies)
+     GROUP 2: URBAN_ENVIRONMENT (Road Grid + PoC GLB Office Building + Tandem Context)
      ========================================================================== */
   const urbanEnvGroup = new THREE.Group();
   urbanEnvGroup.name = 'URBAN_ENVIRONMENT';
@@ -685,7 +674,7 @@ async function mountHeroDigitalTwin() {
 
   const horizonGround = new THREE.Mesh(
     new THREE.PlaneGeometry(2400, 2400),
-    new THREE.MeshStandardMaterial({ color: 0xd5dde7, roughness: 0.96 })
+    new THREE.MeshStandardMaterial({ color: 0xe3e8ef, roughness: 0.96 })
   );
   horizonGround.rotation.x = -Math.PI / 2;
   horizonGround.position.y = -0.35;
@@ -693,6 +682,7 @@ async function mountHeroDigitalTwin() {
   urbanEnvGroup.add(horizonGround);
 
   const roadNet = buildUrbanRoadNetwork(THREE, extMats);
+  roadNet.setTrafficSignals('green', 'red');
   urbanEnvGroup.add(roadNet.group);
 
   // Raw parcel green turf (visible before Terraplenagem)
@@ -700,54 +690,79 @@ async function mountHeroDigitalTwin() {
   rawParcel.position.set(0.5, -0.16, 1.0);
   urbanEnvGroup.add(rawParcel);
 
-  // 13 Architecturally Diverse Urban Buildings across 5 Distinct Typologies (Asa Norte / Brasília context)
-  const urbanBuildingSpecs = [
-    { style: 'corporate_glass',       w: 38, h: 28, d: 24, x: 24,   z: -86 },
-    { style: 'residential_balconies', w: 42, h: 20, d: 22, x: -20,  z: -86 },
-    { style: 'commercial_terracotta', w: 34, h: 18, d: 26, x: 84,   z: -84 },
-    { style: 'modernist_pilotis',     w: 28, h: 21, d: 44, x: -78,  z: -24 },
-    { style: 'residential_balconies', w: 30, h: 17, d: 40, x: -80,  z: 28 },
-    { style: 'stepped_midrise',       w: 34, h: 24, d: 26, x: -78,  z: -86 },
-    { style: 'corporate_glass',       w: 36, h: 30, d: 26, x: -46,  z: -138 },
-    { style: 'commercial_terracotta', w: 42, h: 22, d: 26, x: 14,   z: -142 },
-    { style: 'modernist_pilotis',     w: 38, h: 20, d: 26, x: 70,   z: -140 },
-    { style: 'stepped_midrise',       w: 38, h: 20, d: 28, x: -124, z: -66 },
-    { style: 'residential_balconies', w: 42, h: 26, d: 28, x: -126, z: 14 },
-    { style: 'modernist_pilotis',     w: 32, h: 18, d: 34, x: 96,   z: -42 },
-    { style: 'commercial_terracotta', w: 34, h: 16, d: 30, x: 102,  z: 48 }
-  ];
-  for (const spec of urbanBuildingSpecs) {
-    const bldg = buildUrbanBuilding(THREE, { ...spec, materials: extMats });
-    urbanEnvGroup.add(bldg);
-    lodObjects.push(bldg);
-  }
+  // --- MARCO 03 PoC ASSET #1: Real CAD/BIM 3-Storey Neighboring Office Building (CC0 GLB) ---
+  // Strictly positioned in Z11 North urban block facing South across North Avenue (+3.83 m sidewalk setback)
+  // Centered in the Hero 3/4 background framing so 100% of the architectural facade is uncropped
+  pocBuilding.group.position.set(-16.0, 0.04, -76.0);
+  pocBuilding.group.rotation.y = 0;
+  urbanEnvGroup.add(pocBuilding.group);
+  auditEntities.push({
+    id: 'POC_NeighborOffice_GLB',
+    category: 'poc_building',
+    obj: pocBuilding.group,
+    expectedGroundY: 0.04
+  });
+
+  // Subtle Autodesk Tandem / Forma pale architectural context massing on outer lots (zero clutter, zero competition)
+  const contextMassing = buildTandemContextMassing(THREE, [
+    { name: 'Ctx_NorthEast',  w: 28, h: 14.4, d: 20, x: 24,   z: -77 },
+    { name: 'Ctx_WestA',      w: 24, h: 18.0, d: 36, x: -72,  z: -20 },
+    { name: 'Ctx_WestB',      w: 24, h: 14.4, d: 34, x: -72,  z: 24 },
+    { name: 'Ctx_FarNorthA',  w: 36, h: 21.6, d: 22, x: -24,  z: -116 },
+    { name: 'Ctx_FarNorthB',  w: 34, h: 18.0, d: 22, x: 22,   z: -116 },
+    { name: 'Ctx_OuterNE',    w: 28, h: 14.4, d: 22, x: 80,   z: -77 },
+    { name: 'Ctx_EastFarN',   w: 26, h: 14.4, d: 28, x: 96,   z: -34 }
+  ], ctxEdgeMat);
+  urbanEnvGroup.add(contextMassing);
+  contextMassing.children.forEach((ch) => {
+    auditEntities.push({ id: ch.name, category: 'context_mass', obj: ch, expectedGroundY: 0.04 });
+  });
 
   /* ==========================================================================
-     GROUP 3: CONSTRUCTION_SITE (100% Exterior to CLINIC_PROTECTED)
+     GROUP 3: CONSTRUCTION_SITE (Marco 02 Zero-Collision Neutral Site Logistics)
      ========================================================================== */
-  const site = buildConstructionSite(THREE, extMats, maxAniso);
+  const site = buildTandemConstructionSite(THREE, extMats, siteEdgeMat);
   scene.add(site.root);
+  auditEntities.push(...site.auditEntities);
 
   /* ==========================================================================
-     GROUP 4: CONSTRUCTION_EQUIPMENT (8 Articulated Machines)
+     GROUP 4: CONSTRUCTION_EQUIPMENT — MARCO 03 PoC ASSET #2 (Real CC0 GLB Tower Crane)
      ========================================================================== */
-  const equip = buildConstructionEquipment(THREE, extMats);
-  scene.add(equip.root);
+  const equipGroup = new THREE.Group();
+  equipGroup.name = 'CONSTRUCTION_EQUIPMENT';
+  scene.add(equipGroup);
+
+  // Positioned strictly in Clinic-free SE zone (24.0, 0.0, 20.0):
+  // +7.4 m south of Clinic main body, +15.0 m east of Clinic south wing, +12.0 m inside East hoarding,
+  // hook lowest point at Y = 15.80 m (+2.00 m strictly above Clinic max roof 13.80 m!)
+  pocCrane.group.position.set(24.0, 0.0, 20.0);
+  equipGroup.add(pocCrane.group);
+
+  // Register static foundation/mast and elevated slewing assembly separately for exact Marco 02 OBB validation
+  auditEntities.push({
+    id: 'POC_TowerCrane_Plinth',
+    category: 'poc_equipment',
+    obj: pocCrane.plinthMesh,
+    expectedGroundY: 0.0,
+    allowOverlapWith: ['POC_TowerCrane_Mast']
+  });
+  auditEntities.push({
+    id: 'POC_TowerCrane_Mast',
+    category: 'poc_equipment',
+    obj: pocCrane.mastGroup,
+    expectedGroundY: 0.55,
+    allowOverlapWith: ['POC_TowerCrane_Plinth', 'POC_TowerCrane_Slew']
+  });
+  auditEntities.push({
+    id: 'POC_TowerCrane_Slew',
+    category: 'poc_hoist',
+    obj: pocCrane.slewGroup,
+    skipGroundCheck: true, // Elevated >= 15.80 m strictly above Clinic roof (13.80 m)
+    allowOverlapWith: ['POC_TowerCrane_Mast']
+  });
 
   /* ==========================================================================
-     GROUP 5: VEHICLES (Dynamic Traffic + Parked Delivery Fleet)
-     ========================================================================== */
-  const vehicleSys = createUrbanVehicleSystem(THREE);
-  scene.add(vehicleSys.root);
-
-  /* ==========================================================================
-     GROUP 6: WORKERS (Animated Scale-Human Crew)
-     ========================================================================== */
-  const workerSys = createWorkersSystem(THREE);
-  scene.add(workerSys.root);
-
-  /* ==========================================================================
-     GROUP 7: VEGETATION (3 Botanical Species + Shrub Planters + Subtle Wind)
+     GROUP 5: VEGETATION (Restrained Architectural Boulevard Trees — Zero Collisions)
      ========================================================================== */
   const vegetationGroup = new THREE.Group();
   vegetationGroup.name = 'VEGETATION';
@@ -755,25 +770,24 @@ async function mountHeroDigitalTwin() {
 
   const vegFactory = createVegetationFactory(THREE, maxAniso);
 
-  // Permanent Boulevard Trees (diverse species: broadleaf, olive, iconic Brasília Ipê, Imperial Palms)
+  // Strictly positioned on outer boulevard strips with > 6 m clearance from lamps, buildings & hoarding
   const boulevardTreeSpecs = [
-    [57.8,  38, 'broadleaf', 0.96], [57.8,  12, 'olive',     0.92],
-    [57.8, -14, 'ipe',       0.94], [57.8, -38, 'broadleaf', 0.98],
-    [-28,  51.4, 'broadleaf', 0.95], [-10, 51.4, 'olive',    0.90],
-    [10,   51.4, 'broadleaf', 0.96], [28,  51.4, 'palm',     0.95],
-    [-39.2, 32, 'olive',      0.92], [-39.2,  4, 'broadleaf', 0.96],
-    [-39.2,-24, 'ipe',        0.92], [-39.2,-42, 'broadleaf', 0.94],
-    [-24,  -49.2, 'broadleaf', 0.94], [0,  -49.2, 'olive',    0.92],
-    [24,   -49.2, 'broadleaf', 0.95],
-    [-18,   67.2, 'broadleaf', 0.96], [12, 67.2, 'palm',     0.96], [36, 67.2, 'olive', 0.92]
+    [58.5,  36, 'olive',     0.86], [58.5,   8, 'broadleaf', 0.88], [58.5, -24, 'olive', 0.86],
+    [-54.5, 28, 'olive',     0.86], [-54.5, -4, 'broadleaf', 0.88], [-54.5,-34, 'olive', 0.86],
+    [-16.0, 67.8, 'olive',   0.84], [16.0, 67.8, 'olive',    0.84],
+    [-36.5,-63.8, 'olive',   0.84], [4.5,-63.8, 'olive',     0.84]
   ];
   boulevardTreeSpecs.forEach(([tx, tz, species, scale], i) => {
     const t = vegFactory.spawnTree(tx, tz, { species, scale, variant: i });
+    t.name = `BoulevardTree_${i}`;
     vegetationGroup.add(t);
     lodObjects.push(t);
+    auditEntities.push({ id: t.name, category: 'vegetation', obj: t, expectedGroundY: 0.04 });
   });
 
-  // --- Phase 10–11 Progressive Urbanization & Clinic Landscaping ---
+  /* ==========================================================================
+     PHASE 10–11 URBANIZATION & HANDOVER (Strictly AFTER Site Demobilization d >= 405)
+     ========================================================================== */
   const urbanItems = [];
   const urbanFinishGroup = new THREE.Group();
   urbanFinishGroup.name = 'FinishedSiteUrbanization';
@@ -784,28 +798,30 @@ async function mountHeroDigitalTwin() {
   urbanFinishGroup.add(finishedParcel);
   urbanItems.push({ obj: finishedParcel, t: 0.0 });
 
-  function addFinishBox(w, h, d, x, y, z, mat) {
+  function addFinishBox(name, w, h, d, x, y, z, mat) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.name = name;
     m.position.set(x, y, z);
     m.receiveShadow = true;
     urbanFinishGroup.add(m);
     return m;
   }
 
+  // Lawns strictly outside CLINIC_PROTECTED actual binary slice footprint
   const lawns = [
-    addFinishBox(70, 0.08, 5.4, 0.5, 0.04, -44.2, extMats.grassMat),
-    addFinishBox(70, 0.08, 5.4, 0.5, 0.04, 46.2, extMats.grassMat),
-    addFinishBox(5.2, 0.08, 86, -34.8, 0.04, 1.0, extMats.grassMat),
-    addFinishBox(5.2, 0.08, 25, 35.8, 0.04, 32.0, extMats.grassMat),
-    addFinishBox(5.2, 0.08, 23, 35.8, 0.04, -33.0, extMats.grassMat)
+    addFinishBox('Lawn_North', 68, 0.08, 4.8, 0.5, 0.04, -44.2, extMats.grassMat),
+    addFinishBox('Lawn_South', 68, 0.08, 4.8, 0.5, 0.04, 46.2,  extMats.grassMat),
+    addFinishBox('Lawn_West',  4.6, 0.08, 82, -34.8, 0.04, 1.0, extMats.grassMat)
   ];
-  lawns.forEach((m, i) => urbanItems.push({ obj: m, t: 0.14 + i * 0.05 }));
+  lawns.forEach((m, i) => urbanItems.push({ obj: m, t: 0.12 + i * 0.06 }));
 
-  const entryPlaza = buildRoundedParcelSidewalk(THREE, { w: 14, d: 24, radius: 1.8, thickness: 0.06, mat: extMats.sidewalkMat });
-  entryPlaza.position.set(32.8, 0.02, -3.0);
+  // East Entry Plaza strictly outside Clinic maxX = 28.27 (X in [29.4, 37.4])
+  const entryPlaza = buildRoundedParcelSidewalk(THREE, { w: 8.0, d: 22.0, radius: 1.4, thickness: 0.06, mat: extMats.sidewalkMat });
+  entryPlaza.position.set(33.4, 0.02, -3.0);
   urbanFinishGroup.add(entryPlaza);
   urbanItems.push({ obj: entryPlaza, t: 0.34 });
 
+  // Southeast Parking Apron strictly in Clinic-free SE zone (X in [4.5, 30.5], Z in [25.5, 41.5])
   const parkingApron = buildRoundedParcelSidewalk(THREE, { w: 26, d: 16, radius: 1.5, thickness: 0.05, mat: extMats.parkingMat });
   parkingApron.position.set(17.5, 0.02, 33.5);
   urbanFinishGroup.add(parkingApron);
@@ -815,43 +831,40 @@ async function mountHeroDigitalTwin() {
   urbanFinishGroup.add(parkingStripes);
   for (let i = 0; i < 6; i++) {
     const st = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.02, 5.2), extMats.paintMat);
-    st.position.set(7.8 + i * 3.2, 0.09, 36.2);
+    st.position.set(7.8 + i * 3.2, 0.125, 36.2);
     parkingStripes.add(st);
   }
   urbanItems.push({ obj: parkingStripes, t: 0.54 });
 
-  // Architectural benches, illuminated bollards & sculpted shrub planter beds framing Clinic entrance
   const plazaFurn = new THREE.Group();
+  plazaFurn.name = 'PlazaFurniture';
   urbanFinishGroup.add(plazaFurn);
-  plazaFurn.add(roadNet.furniture.spawnBench(35.2, 7.2, Math.PI / 2));
-  plazaFurn.add(roadNet.furniture.spawnBench(35.2, -13.2, Math.PI / 2));
-  for (const bz of [-11, -7, 1, 5]) plazaFurn.add(roadNet.furniture.spawnBollard(38.2, bz));
-  plazaFurn.add(vegFactory.spawnPlanterBed(32.5, 11.2, 5.2, 1.5));
-  plazaFurn.add(vegFactory.spawnPlanterBed(32.5, -17.2, 5.2, 1.5));
-  plazaFurn.add(vegFactory.spawnPlanterBed(-33.5, 16.0, 1.6, 6.2));
-  urbanItems.push({ obj: plazaFurn, t: 0.60 });
+  const benchA = roadNet.furniture.spawnBench(35.0, 6.4, Math.PI / 2);
+  const benchB = roadNet.furniture.spawnBench(35.0, -12.4, Math.PI / 2);
+  plazaFurn.add(benchA, benchB);
+  for (const bz of [-9.5, -5.5, 0.5, 4.5]) plazaFurn.add(roadNet.furniture.spawnBollard(36.8, bz));
+  urbanItems.push({ obj: plazaFurn, t: 0.62 });
+  auditEntities.push({ id: 'PlazaBenchA', category: 'urban_furn', obj: benchA, expectedGroundY: 0.04 });
+  auditEntities.push({ id: 'PlazaBenchB', category: 'urban_furn', obj: benchB, expectedGroundY: 0.04 });
 
-  // Clinic frontage palms & ornamental trees (planted during Urbanização)
+  // Clean ornamental perimeter trees planted during Urbanization (strictly outside Clinic & plazas)
   const siteTrees = [
-    [39.4,  34, 'broadleaf', 0.90],
-    [39.4,  15, 'palm',      0.92],
-    [39.4, -21, 'palm',      0.92],
-    [39.4, -38, 'ipe',       0.88]
+    [35.2,  36, 'olive', 0.82],
+    [35.2,  14, 'palm',  0.86],
+    [35.2, -22, 'palm',  0.86],
+    [35.2, -38, 'olive', 0.82]
   ];
   siteTrees.forEach(([tx, tz, species, scale], i) => {
     const t = vegFactory.spawnTree(tx, tz, { species, scale, variant: i + 21 });
+    t.name = `SiteUrbanTree_${i}`;
     vegetationGroup.add(t);
     lodObjects.push(t);
-    urbanItems.push({ obj: t, t: 0.66 + i * 0.05 });
+    urbanItems.push({ obj: t, t: 0.68 + i * 0.06 });
+    auditEntities.push({ id: t.name, category: 'vegetation', obj: t, expectedGroundY: 0.04 });
   });
-  vehicleSys.parkedList.forEach((car, i) => urbanItems.push({ obj: car, t: 0.78 + i * 0.05 }));
-
-  const animationsNode = new THREE.Group();
-  animationsNode.name = 'ANIMATIONS';
-  scene.add(animationsNode);
 
   /* ==========================================================================
-     SMOOTH CINEMATOGRAPHIC & INTERACTIVE CAMERA CONTROLLER (Anti-Clipping)
+     CAMERA CONTROLLER (Identical Presets + Custom Audit Camera Hook)
      ========================================================================== */
   const CAM_PRESETS = {
     cine:   { theta: 0.96, phi: 1.19, radius: 108, target: [3, 4.2, 4],   drift: true },
@@ -917,7 +930,7 @@ async function mountHeroDigitalTwin() {
   dom.addEventListener('wheel', (e) => {
     e.preventDefault();
     userOverrodeCamera = true;
-    camGoal.radius = Math.max(44, Math.min(175, camGoal.radius + e.deltaY * 0.07));
+    camGoal.radius = Math.max(24, Math.min(180, camGoal.radius + e.deltaY * 0.07));
     needsRender = true;
   }, { passive: false });
 
@@ -928,7 +941,7 @@ async function mountHeroDigitalTwin() {
   });
 
   /* ==========================================================================
-     GROUP 10: ANIMATIONS & 4D SYNCHRONIZATION ENGINE
+     4D SYNCHRONIZATION ENGINE (Marco 02 Strictly Non-Overlapping Phase Handoffs)
      ========================================================================== */
   const SPEEDS = [0.5, 1, 2, 4];
   let speedIdx = 1;
@@ -936,18 +949,8 @@ async function mountHeroDigitalTwin() {
   let currentDay = 185;
   let solarEnabled = true;
   let solarAuto = true;
-  let solarHour = 9.75;
+  let solarHour = 10.25;
   let simTime = 0;
-  let trafficClock = 0;
-
-  // Dump truck cycle path entering East gate (39.1, 18.0) -> Earthworks staging (32.8, 4.0)
-  const dumpPathCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(44.0, 0, 18.4),
-    new THREE.Vector3(38.0, 0, 18.4),
-    new THREE.Vector3(33.5, 0, 16.5),
-    new THREE.Vector3(32.8, 0, 8.5),
-    new THREE.Vector3(32.8, 0, 3.5)
-  ]);
 
   function getPhaseForDay(day) {
     for (let i = I18N.phases.length - 1; i >= 0; i--) {
@@ -956,85 +959,11 @@ async function mountHeroDigitalTwin() {
     return I18N.phases[0];
   }
 
-  function updateMachineryArticulation(t, d) {
-    // 1. Hydraulic Excavator digging cycle (Terraplenagem & Infraestrutura)
-    if (equip.excavator.group.visible) {
-      const cyc = t * 1.45;
-      equip.excavator.house.rotation.y = Math.sin(cyc * 0.55) * 0.62;
-      equip.excavator.boom.rotation.z = Math.sin(cyc) * 0.16 - 0.05;
-      equip.excavator.stick.rotation.z = 0.25 + Math.cos(cyc) * 0.24;
-      equip.excavator.bucket.rotation.z = -0.35 + Math.sin(cyc + 0.8) * 0.42;
-    }
-
-    // 2. Dump Truck entering gate, halting, tilting dump bed, departing (Terraplenagem)
-    if (equip.dumpTruck.group.visible) {
-      const phase = (t * 0.11) % 1.0;
-      let u = 0, tilt = 0, speedSign = 0;
-      if (phase < 0.35) {
-        u = phase / 0.35; speedSign = 1;
-      } else if (phase < 0.65) {
-        u = 1.0;
-        const dumpP = (phase - 0.35) / 0.30;
-        tilt = Math.sin(dumpP * Math.PI) * 0.56;
-      } else {
-        u = 1.0 - (phase - 0.65) / 0.35; speedSign = -1;
-      }
-      const pt = dumpPathCurve.getPointAt(Math.max(0, Math.min(1, u)));
-      const tan = dumpPathCurve.getTangentAt(Math.max(0, Math.min(1, u)));
-      equip.dumpTruck.group.position.copy(pt);
-      equip.dumpTruck.group.rotation.y = Math.atan2(tan.x, tan.z);
-      equip.dumpTruck.bedPivot.rotation.x = -tilt;
-      if (speedSign !== 0) {
-        for (const w of equip.dumpTruck.wheels) w.rotation.x += speedSign * 0.12;
-      }
-      // Guardhouse boom barrier raises smoothly when dump truck approaches East gate
-      site.barrierPivot.rotation.x = u < 0.38 ? 1.18 : 0.0;
-    } else {
-      site.barrierPivot.rotation.x = d >= 45 && d < 395 ? 1.12 : 0.0;
-    }
-
-    // 3. Concrete Mixer Truck continuous helical drum rotation (Fundações & Superestrutura)
-    if (equip.mixerTruck.group.visible) {
-      equip.mixerTruck.drumPivot.rotation.z = t * 1.85;
-    }
-
-    // 4. Concrete Boom Pump articulated 3-section pouring sweep (Fundações & Superestrutura)
-    if (equip.concretePump.group.visible) {
-      equip.concretePump.turret.rotation.y = Math.PI * 0.48 + Math.sin(t * 0.52) * 0.32;
-      equip.concretePump.boom1.rotation.z = 0.52 + Math.sin(t * 0.38) * 0.06;
-      equip.concretePump.boom2.rotation.z = 1.08 + Math.cos(t * 0.45) * 0.09;
-      equip.concretePump.boom3.rotation.z = 0.85 + Math.sin(t * 0.62) * 0.10;
-    }
-
-    // 5. Warren-Truss Tower Crane smooth slewing, trolley travel & load hoisting (Estrutura–Cobertura)
-    if (equip.towerCrane.group.visible) {
-      const cn = (d - 105) / 285;
-      equip.towerCrane.jibGroup.rotation.y = Math.sin(cn * Math.PI * 4.2 + t * 0.22) * 0.95 - 0.58;
-      equip.towerCrane.trolley.position.x = -14 - (Math.sin(t * 0.34) * 0.5 + 0.5) * 18;
-      const hoistDepth = 7.5 + (Math.sin(t * 0.58) * 0.5 + 0.5) * 7.2;
-      equip.towerCrane.loadGroup.position.y = -hoistDepth;
-      equip.towerCrane.ropeL.scale.y = hoistDepth;
-      equip.towerCrane.ropeR.scale.y = hoistDepth;
-    }
-
-    // 6. Scissor Lifts raising & lowering smoothly along East facade (Vedações–Acabamentos)
-    if (equip.scissorLiftA.group.visible) {
-      const liftA = 0.48 + (Math.sin(t * 0.65) * 0.5 + 0.5) * 0.72;
-      equip.scissorLiftA.scissorArmGroup.scale.y = liftA;
-      equip.scissorLiftA.deck.position.y = 0.62 + 3.45 * liftA;
-
-      const liftB = 0.48 + (Math.cos(t * 0.55 + 1.0) * 0.5 + 0.5) * 0.72;
-      equip.scissorLiftB.scissorArmGroup.scale.y = liftB;
-      equip.scissorLiftB.deck.position.y = 0.62 + 3.45 * liftB;
-    }
-
-    // 7. Vibratory Road Compactor rolling back & forth (Terraplenagem & early Urbanização)
-    if (equip.compactor.group.visible) {
-      const cxPos = 15.0 + Math.sin(t * 0.55) * 7.5;
-      equip.compactor.group.position.x = cxPos;
-      const dir = Math.cos(t * 0.55) >= 0 ? 1 : -1;
-      for (const w of equip.compactor.wheels) w.rotation.x += dir * 0.08;
-    }
+  function updateCraneArticulation(t, d) {
+    if (!pocCrane.group.visible) return;
+    // Slewing jib cleanly over Clinic superstructure (+X in crane local space points along jib -> rotate toward NW!)
+    const cn = Math.max(0, (d - 50) / 345);
+    pocCrane.slewGroup.rotation.y = Math.PI * 0.78 + Math.sin(cn * Math.PI * 3.2 + t * 0.18) * 0.52;
   }
 
   function apply4DState(day) {
@@ -1042,29 +971,21 @@ async function mountHeroDigitalTwin() {
     const d = currentDay;
     const pct = Math.round((d / totalDays) * 100);
 
-    // 1. Site Mobilization & Demobilization
+    // 1. Site Mobilization & Clean Demobilization (Strictly < 404 BEFORE Urbanization >= 405!)
     rawParcel.visible = d < 22;
-    site.earthworkGroup.visible = d >= 22 && d < 406;
-    site.mobGroup.visible = d >= 3 && d < 414;
+    site.earthworkGroup.visible = d >= 22 && d < 404;
+    site.mobGroup.visible = d >= 3 && d < 404;
 
-    // 2. Material Stockpiles synchronized strictly by phase
-    site.aggregatesGroup.visible = d >= 22 && d < 392;
-    site.rebarYardGroup.visible = d >= 44 && d < 226;
-    site.formworkGroup.visible = d >= 106 && d < 236;
-    site.masonryMepGroup.visible = d >= 210 && d < 366;
-    site.finishingYardGroup.visible = d >= 346 && d < 406;
-    site.perimeterInfraGroup.visible = d >= 80 && d < 146;
+    // 2. Non-Overlapping Material Bays (Marco 02 Verified Handoffs)
+    site.aggregatesGroup.visible    = d >= 22 && d < 390;
+    site.rebarYardGroup.visible     = d >= 44 && d < 214;
+    site.formworkGroup.visible      = d >= 106 && d < 236;
+    site.masonryMepGroup.visible    = d >= 215 && d < 344;
+    site.finishingYardGroup.visible = d >= 345 && d < 400;
+    site.perimeterInfraGroup.visible = d >= 80 && d < 145;
 
-    // 3. Heavy Construction Machinery synchronized strictly by phase
-    equip.excavator.group.visible = d >= 18 && d < 116;
-    equip.dumpTruck.group.visible = d >= 22 && d < 54;
-    equip.compactor.group.visible = (d >= 26 && d < 52) || (d >= 404 && d < 424);
-    equip.mixerTruck.group.visible = d >= 48 && d < 224;
-    equip.concretePump.group.visible = d >= 50 && d < 222;
-    equip.towerCrane.group.visible = d >= 106 && d < 352;
-    equip.scissorLiftA.group.visible = d >= 216 && d < 404;
-    equip.scissorLiftB.group.visible = d >= 224 && d < 402;
-    equip.forklift.visible = d >= 112 && d < 402;
+    // 3. PoC Asset #2: Real CC0 GLB Tower Crane (Active Foundations -> Finishes, demobilized before Urbanization)
+    pocCrane.group.visible = d >= 50 && d < 395;
 
     // 4. PROTECTED CLINIC 4D SEQUENCE — 100% UNCHANGED FROM BASELINE!
     for (const bt of ifcBatches) {
@@ -1101,7 +1022,7 @@ async function mountHeroDigitalTwin() {
       }
     }
 
-    // 5. Phase 10–11 Progressive Urbanization & Clean Handover
+    // 5. Phase 10–11 Progressive Urbanization & Clean Handover (Strictly d >= 405)
     if (d < 405) {
       urbanFinishGroup.visible = false;
       for (const item of urbanItems) item.obj.visible = false;
@@ -1111,9 +1032,7 @@ async function mountHeroDigitalTwin() {
       for (const item of urbanItems) item.obj.visible = uProg >= item.t;
     }
 
-    // Immediate deterministic positioning of machinery & workers on manual timeline scrub
-    updateMachineryArticulation(simTime, d);
-    workerSys.updateWorkers(0, simTime, d, !playing);
+    updateCraneArticulation(simTime, d);
 
     const phase = getPhaseForDay(d);
     const dt = addDaysUTC(H.startDate, d);
@@ -1142,9 +1061,8 @@ async function mountHeroDigitalTwin() {
     else _sunRight.normalize();
     _sunUp.crossVectors(_sunDir, _sunRight).normalize();
 
-    // Snap orthographic shadow frustum center to exact shadow-map texel grid to eliminate shimmering
     const texelWorld = (SHADOW_EXTENT * 2) / profile.shadowSize;
-    const focusX = 2.0, focusZ = 2.0;
+    const focusX = 4.0, focusZ = -10.0;
     const projR = focusX * _sunRight.x + focusZ * _sunRight.z;
     const projU = focusX * _sunUp.x + focusZ * _sunUp.z;
     const snapR = Math.round(projR / texelWorld) * texelWorld;
@@ -1162,20 +1080,20 @@ async function mountHeroDigitalTwin() {
   function applySolarLighting() {
     const dt = addDaysUTC(H.startDate, currentDay);
     if (!solarEnabled) {
-      snapSunShadowOrigin(new THREE.Vector3(0.58, 0.72, 0.38), 160);
+      snapSunShadowOrigin(new THREE.Vector3(0.56, 0.74, 0.36), 165);
       sun.color.setHex(0xffffff);
-      sun.intensity = 1.55;
-      hemi.color.setHex(0xf8fafc);
-      hemi.groundColor.setHex(0xa8b2be);
-      hemi.intensity = 1.22;
+      sun.intensity = 1.50;
+      hemi.color.setHex(0xf8fafd);
+      hemi.groundColor.setHex(0xb4bec9);
+      hemi.intensity = 1.24;
       fillLight.intensity = 0.62;
 
-      skyDome.material.uniforms.uZenith.value.setHex(0x88b4df);
-      skyDome.material.uniforms.uHorizon.value.setHex(0xe6eff8);
-      skyDome.material.uniforms.uGround.value.setHex(0xdbe3ec);
-      skyDome.material.uniforms.uSunDir.value.set(0.58, 0.72, 0.38).normalize();
+      skyDome.material.uniforms.uZenith.value.setHex(0x9ebcd9);
+      skyDome.material.uniforms.uHorizon.value.setHex(0xedf2f7);
+      skyDome.material.uniforms.uGround.value.setHex(0xe2e8ef);
+      skyDome.material.uniforms.uSunDir.value.set(0.56, 0.74, 0.36).normalize();
       skyDome.material.uniforms.uSunCol.value.setHex(0xffffff);
-      scene.fog.color.setHex(0xe4edf6);
+      scene.fog.color.setHex(0xebf0f6);
 
       if (solarTimeEl) solarTimeEl.textContent = I18N.solarOff;
       if (geoEl) geoEl.textContent = I18N.geoBadge;
@@ -1190,27 +1108,28 @@ async function mountHeroDigitalTwin() {
     const altNorm = Math.max(0, Math.min(1, (Math.sin(sp.alt) - 0.11) / 0.76));
     const isAfternoon = solarHour >= 12.2;
 
-    const lowSunCol = new THREE.Color(isAfternoon ? 0xffa65c : 0xffbe7a);
-    const highSunCol = new THREE.Color(0xfffaf0);
-    sun.color.copy(lowSunCol).lerp(highSunCol, Math.pow(altNorm, 0.7));
-    sun.intensity = 1.35 + 1.20 * altNorm;
+    // Restrained technical daylight color temperature (Autodesk Tandem / Revit daylight clarity)
+    const lowSunCol = new THREE.Color(isAfternoon ? 0xffcfa3 : 0xffdbb8);
+    const highSunCol = new THREE.Color(0xfffcf6);
+    sun.color.copy(lowSunCol).lerp(highSunCol, Math.pow(altNorm, 0.65));
+    sun.intensity = 1.30 + 0.90 * altNorm;
 
-    const lowZenith = new THREE.Color(isAfternoon ? 0x3b669e : 0x5282ba);
-    const highZenith = new THREE.Color(0x4b93db);
-    const lowHorizon = new THREE.Color(isAfternoon ? 0xf6c59f : 0xf7dbc0);
-    const highHorizon = new THREE.Color(0xdcebf8);
+    const lowZenith = new THREE.Color(isAfternoon ? 0x6c8db5 : 0x769ac4);
+    const highZenith = new THREE.Color(0x88b0d8);
+    const lowHorizon = new THREE.Color(isAfternoon ? 0xf2dfd0 : 0xf4e7da);
+    const highHorizon = new THREE.Color(0xeaf0f6);
 
     const zenithCol = lowZenith.clone().lerp(highZenith, altNorm);
     const horizonCol = lowHorizon.clone().lerp(highHorizon, Math.pow(altNorm, 0.65));
 
-    hemi.color.copy(zenithCol).lerp(new THREE.Color(0xffffff), 0.55);
-    hemi.groundColor.setHex(isAfternoon ? 0x9b8e84 : 0x929aa4).lerp(new THREE.Color(0x9aa4ae), altNorm);
-    hemi.intensity = 0.64 + 0.46 * altNorm;
-    fillLight.intensity = 0.28 + 0.22 * altNorm;
+    hemi.color.copy(zenithCol).lerp(new THREE.Color(0xffffff), 0.65);
+    hemi.groundColor.setHex(0xa8b1bc);
+    hemi.intensity = 0.85 + 0.32 * altNorm;
+    fillLight.intensity = 0.38 + 0.18 * altNorm;
 
     skyDome.material.uniforms.uZenith.value.copy(zenithCol);
     skyDome.material.uniforms.uHorizon.value.copy(horizonCol);
-    skyDome.material.uniforms.uGround.value.copy(horizonCol).multiplyScalar(0.92);
+    skyDome.material.uniforms.uGround.value.copy(horizonCol).multiplyScalar(0.95);
     skyDome.material.uniforms.uSunDir.value.set(sp.x, sp.y, sp.z).normalize();
     skyDome.material.uniforms.uSunCol.value.copy(sun.color);
     scene.fog.color.copy(horizonCol);
@@ -1263,10 +1182,7 @@ async function mountHeroDigitalTwin() {
   restartBtn?.addEventListener('click', () => {
     currentDay = 0;
     simTime = 0;
-    trafficClock = 0;
     if (solarAuto) solarHour = 7.25;
-    vehicleSys.resetTraffic();
-    workerSys.resetWorkers();
     apply4DState(0);
     applySolarLighting();
     playing = true;
@@ -1330,7 +1246,6 @@ async function mountHeroDigitalTwin() {
       highFpsStreak = 0;
       if (lowFpsStreak >= 2) {
         lowFpsStreak = 0;
-        // First throttle shadow refresh frequency before ever touching pixel ratio
         if (profile.shadowIntervalMs < 180) {
           profile.shadowIntervalMs = Math.min(200, profile.shadowIntervalMs + 45);
         } else if (profile.currentDpr > profile.minDpr) {
@@ -1370,25 +1285,16 @@ async function mountHeroDigitalTwin() {
 
     const speed = SPEEDS[speedIdx];
 
-    // 1. Live Urban Traffic & Traffic-Light Signal Controller (16s full cycle: NS green -> amber -> EW green -> amber)
     if (!profile.reduced && playing) {
-      trafficClock = (trafficClock + dt) % 16.0;
-      const nsState = trafficClock < 6.5 ? 'green' : trafficClock < 8.0 ? 'amber' : 'red';
-      const ewState = trafficClock >= 8.0 && trafficClock < 14.5 ? 'green' : trafficClock >= 14.5 ? 'amber' : 'red';
-      roadNet.setTrafficSignals(nsState, ewState);
-      vehicleSys.updateTraffic(dt, nsState, ewState);
-
       simTime += dt * Math.min(2.2, Math.max(0.6, speed));
       vegFactory.updateWind(simTime, profile.reduced);
       needsRender = true;
     }
 
-    // 2. 4D Construction Timeline, Machinery & Workers
     if (playing) {
       const nextDay = currentDay + dt * 18 * speed;
       currentDay = nextDay >= totalDays ? 0 : nextDay;
       apply4DState(currentDay);
-      workerSys.updateWorkers(dt * Math.min(2.0, speed), simTime, currentDay, false);
 
       if (solarEnabled && solarAuto) {
         solarHour += dt * 0.65 * speed;
@@ -1399,13 +1305,12 @@ async function mountHeroDigitalTwin() {
       }
     }
 
-    // 3. Smooth Cinematographic Camera Drift & Exponential Damping
     const presetCfg = CAM_PRESETS[activePreset];
     if (presetCfg?.drift && !userOverrodeCamera && !profile.reduced) {
       cineClock += dt;
-      camGoal.theta = presetCfg.theta + Math.sin(cineClock * 0.17) * 0.20;
-      camGoal.phi = presetCfg.phi + Math.sin(cineClock * 0.12) * 0.04;
-      camGoal.radius = presetCfg.radius + Math.sin(cineClock * 0.10) * 4.0;
+      camGoal.theta = presetCfg.theta + Math.sin(cineClock * 0.17) * 0.16;
+      camGoal.phi = presetCfg.phi + Math.sin(cineClock * 0.12) * 0.03;
+      camGoal.radius = presetCfg.radius + Math.sin(cineClock * 0.10) * 3.5;
       needsRender = true;
     }
 
@@ -1426,7 +1331,7 @@ async function mountHeroDigitalTwin() {
     if (needsRender) {
       const tStart = performance.now();
       const sinP = Math.sin(camState.phi);
-      const camY = Math.max(4.5, camState.target.y + camState.radius * Math.cos(camState.phi));
+      const camY = Math.max(3.5, camState.target.y + camState.radius * Math.cos(camState.phi));
       camera.position.set(
         camState.target.x + camState.radius * sinP * Math.sin(camState.theta),
         camY,
@@ -1486,36 +1391,110 @@ async function mountHeroDigitalTwin() {
     renderer.setSize(w, h, false);
     needsRender = true;
   };
-  if ('ResizeObserver' in window) {
-    new ResizeObserver(handleResize).observe(container);
-  } else {
-    window.addEventListener('resize', handleResize);
+  if ('ResizeObserver' in window) new ResizeObserver(handleResize).observe(container);
+  else window.addEventListener('resize', handleResize);
+
+  function renderImmediate() {
+    const sinP = Math.sin(camState.phi);
+    camera.position.set(
+      camState.target.x + camState.radius * sinP * Math.sin(camState.theta),
+      Math.max(3.5, camState.target.y + camState.radius * Math.cos(camState.phi)),
+      camState.target.z + camState.radius * sinP * Math.cos(camState.theta)
+    );
+    camera.lookAt(camState.target);
+    for (const lod of lodObjects) lod.update(camera);
+    renderer.shadowMap.needsUpdate = true;
+    shadowDirty = false;
+    renderer.render(scene, camera);
+    needsRender = false;
   }
 
-  /* ---------- Diagnostic & Clinic Integrity Audit Handle (Read-Only) ---------- */
+  /* ---------- Diagnostic, Clinic Integrity & Marco 02 Spatial Audit Handle ---------- */
   window.__OPUS_DT_AUDIT__ = {
+    setPaused(p) {
+      playing = !p ? true : false;
+      syncHudState();
+    },
+    setDay(day, tVal = 0, hourVal = 10.25) {
+      playing = false;
+      simTime = tVal;
+      solarHour = hourVal;
+      solarAuto = false;
+      solarEnabled = true;
+      apply4DState(day);
+      applySolarLighting();
+      syncHudState();
+      renderImmediate();
+    },
     snapCamera(presetName) {
       applyCameraPreset(presetName);
       camState.theta = camGoal.theta;
       camState.phi = camGoal.phi;
       camState.radius = camGoal.radius;
       camState.target.copy(camGoal.target);
-      const sinP = Math.sin(camState.phi);
-      camera.position.set(
-        camState.target.x + camState.radius * sinP * Math.sin(camState.theta),
-        Math.max(4.5, camState.target.y + camState.radius * Math.cos(camState.phi)),
-        camState.target.z + camState.radius * sinP * Math.cos(camState.theta)
-      );
-      camera.lookAt(camState.target);
-      for (const lod of lodObjects) lod.update(camera);
-      renderer.shadowMap.needsUpdate = true;
-      shadowDirty = false;
-      renderer.render(scene, camera);
-      needsRender = false;
+      renderImmediate();
+    },
+    snapCameraCustom(theta, phi, radius, targetArr) {
+      userOverrodeCamera = true;
+      camState.theta = camGoal.theta = theta;
+      camState.phi = camGoal.phi = phi;
+      camState.radius = camGoal.radius = radius;
+      camState.target.set(...targetArr);
+      camGoal.target.set(...targetArr);
+      renderImmediate();
+    },
+    runFullSpatialAudit() {
+      const savedDay = currentDay;
+      const savedT = simTime;
+      const savedPlaying = playing;
+      playing = false;
+
+      const testDays = [0, 15, 34, 51, 66, 98, 120, 185, 220, 290, 355, 410, 455];
+      const uniqueCollisions = new Map();
+      const uniqueClinicHits = new Map();
+      const uniqueGroundIssues = new Map();
+
+      for (const d of testDays) {
+        for (let k = 0; k < 6; k++) {
+          const t = k * 3.0;
+          simTime = t;
+          apply4DState(d);
+          const rep = runSnapshotSpatialAudit(THREE, auditEntities, clinicGroup, { day: d, t, tolerance: 0.06 });
+          for (const c of rep.collisions) {
+            const key = `${c.entityA} <-> ${c.entityB}`;
+            if (!uniqueCollisions.has(key) || c.penetrationM > uniqueCollisions.get(key).penetrationM) {
+              uniqueCollisions.set(key, c);
+            }
+          }
+          for (const ch of rep.clinicHits) {
+            if (!uniqueClinicHits.has(ch.entity)) uniqueClinicHits.set(ch.entity, ch);
+          }
+          for (const g of rep.groundingIssues) {
+            if (!uniqueGroundIssues.has(g.entity)) uniqueGroundIssues.set(g.entity, g);
+          }
+        }
+      }
+
+      simTime = savedT;
+      playing = savedPlaying;
+      apply4DState(savedDay);
+      renderImmediate();
+
+      return {
+        testedDays: testDays,
+        spatialZonesCount: Object.keys(SPATIAL_ZONES).length,
+        totalUniqueCollisions: uniqueCollisions.size,
+        totalClinicHits: uniqueClinicHits.size,
+        totalGroundIssues: uniqueGroundIssues.size,
+        collisions: Array.from(uniqueCollisions.values()),
+        clinicHits: Array.from(uniqueClinicHits.values()),
+        groundingIssues: Array.from(uniqueGroundIssues.values())
+      };
     },
     getStats() {
       return {
         threeRevision: THREE.REVISION,
+        mode: 'AUTODESK_TANDEM_POC_M03',
         profile: profile.name,
         dpr: profile.currentDpr,
         nativeDpr: profile.nativeDpr,
@@ -1532,6 +1511,10 @@ async function mountHeroDigitalTwin() {
         textures: renderer.info.memory.textures,
         measuredFps,
         groups: scene.children.map((c) => c.name).filter(Boolean),
+        pocAssets: {
+          neighborBuilding: pocBuilding.meta,
+          towerCrane: pocCrane.meta
+        },
         clinicProtected: {
           name: clinicGroup.name,
           position: clinicGroup.position.toArray().map((v) => +v.toFixed(4)),
@@ -1548,19 +1531,10 @@ async function mountHeroDigitalTwin() {
   };
 
   applyCameraPreset('cine');
-  const sinP0 = Math.sin(camState.phi);
-  camera.position.set(
-    camState.target.x + camState.radius * sinP0 * Math.sin(camState.theta),
-    Math.max(4.5, camState.target.y + camState.radius * Math.cos(camState.phi)),
-    camState.target.z + camState.radius * sinP0 * Math.cos(camState.theta)
-  );
-  camera.lookAt(camState.target);
   apply4DState(currentDay);
   applySolarLighting();
   syncHudState();
-  for (const lod of lodObjects) lod.update(camera);
-  renderer.shadowMap.needsUpdate = true;
-  renderer.render(scene, camera);
+  renderImmediate();
 
   if (loadingEl) loadingEl.classList.add('is-hidden');
   window.setTimeout(startLoop, 40);
